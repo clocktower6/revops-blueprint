@@ -185,6 +185,7 @@ export interface DiscoveryEntry {
   resolved?: boolean;
   linkedDiagramId?: string;
   linkedNodeId?: string;
+  extensionData?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 }
@@ -204,6 +205,9 @@ export interface ProjectMetadata {
   crmLicensingContext: string;
   industry: string;
   consultantName: string;
+  businessModel?: string;
+  locationsOrUnits?: string;
+  architectureFocus?: 'current_state' | 'future_state' | 'both';
 }
 
 export interface Project {

@@ -12,6 +12,7 @@ opens Chromium via Playwright, and verifies:
   6. Presentation Mode auto-fits diagram and keeps floating bar single-line.
   7. MiniMap renders visible nodes in both dark and light themes.
 """
+import json
 import os
 import socket
 import subprocess
@@ -542,6 +543,283 @@ def run_tests(base_url: str) -> None:
         assert cursors["handle"] == "crosshair", f"Expected crosshair cursor on handle, got {cursors['handle']}"
         assert cursors["desc"] == "text", f"Expected text cursor on inline description, got {cursors['desc']}"
         print(f"  [PASS] Canvas cursors verified ({cursors})")
+
+        # 17. Phase B AI Documentarian flow (3 tabs only, unavailable banner, visual preview, non-destructive reject, accept with provenance)
+        initial_project_count = page.evaluate(
+            """() => {
+            const raw = localStorage.getItem('revops_blueprint_projects_v1');
+            return raw ? Object.keys(JSON.parse(raw)).length : 0;
+          }"""
+        )
+
+        # 17a. Verify unavailable state when AI is disabled
+        page.route(
+            "**/api/ai/status",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "enabled": False,
+                    "configured": False,
+                    "requiresAccessToken": False,
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "limits": {
+                        "maxTotalNodes": 60,
+                        "maxTotalEdges": 90,
+                        "maxDiagrams": 5,
+                        "maxOutputTokens": 6144,
+                    },
+                    "reason": "AI Documentarian is currently disabled on this server.",
+                }),
+            ),
+        )
+        page.locator('button[title^="Project:"]').click()
+        page.wait_for_timeout(120)
+        page.get_by_role("button", name="New Project / Templates").click()
+        page.wait_for_timeout(150)
+
+        # Ensure Guided Discovery is NOT exposed yet in Phase B
+        assert page.get_by_role("button", name="Guided Discovery").count() == 0, (
+            "Guided Discovery tab should not be exposed before Phase C"
+        )
+        page.get_by_role("button", name="Describe with AI").click()
+        page.wait_for_selector('[data-testid="ai-unavailable-banner"]', timeout=4000)
+        assert page.get_by_role("button", name="Generate Preview").is_disabled(), (
+            "Generate Preview should be disabled when AI is unavailable"
+        )
+        page.get_by_label("Close modal").click()
+        page.wait_for_timeout(150)
+        page.unroute("**/api/ai/status")
+
+        # 17b. Mock enabled AI status + valid architecture proposal response
+        mock_proposal_resp = {
+            "proposal": {
+                "contractVersion": "1.1.0",
+                "summary": "Synthetic B2B inbound lead-to-deal flow in HubSpot with onboarding subprocess.",
+                "rootDiagram": {
+                    "name": "Synthetic AI Current State",
+                    "description": "Generated lead capture and sales pipeline.",
+                    "stateTag": "current_state",
+                    "containers": [
+                        {
+                            "tempId": "c1",
+                            "name": "HubSpot CRM",
+                            "elementType": "system_container",
+                            "containerKind": "system",
+                            "associatedSystem": "HubSpot",
+                            "provenance": "confirmed",
+                        }
+                    ],
+                    "nodes": [
+                        {
+                            "tempId": "n1",
+                            "name": "Website Demo Form",
+                            "elementType": "form",
+                            "description": "Inbound demo request form",
+                            "provenance": "confirmed",
+                        },
+                        {
+                            "tempId": "n2",
+                            "name": "Contact Record",
+                            "elementType": "contact",
+                            "containerTempId": "c1",
+                            "description": "Primary contact record",
+                            "provenance": "confirmed",
+                        },
+                        {
+                            "tempId": "n3",
+                            "name": "Sales Deal",
+                            "elementType": "deal_opportunity",
+                            "containerTempId": "c1",
+                            "description": "Opportunity record",
+                            "provenance": "assumption",
+                        },
+                    ],
+                    "edges": [
+                        {
+                            "tempId": "e1",
+                            "sourceTempId": "n1",
+                            "targetTempId": "n2",
+                            "label": "Creates Contact",
+                            "relationshipType": "record_mutation",
+                            "direction": "unidirectional",
+                            "provenance": "confirmed",
+                        },
+                        {
+                            "tempId": "e2",
+                            "sourceTempId": "n2",
+                            "targetTempId": "n3",
+                            "label": "Creates Deal",
+                            "relationshipType": "automation_trigger",
+                            "direction": "unidirectional",
+                            "provenance": "assumption",
+                        },
+                    ],
+                },
+                "subprocesses": [
+                    {
+                        "tempId": "sub1",
+                        "parentNodeTempId": "n3",
+                        "name": "Onboarding Handoff",
+                        "description": "Post-close onboarding",
+                        "containers": [],
+                        "nodes": [
+                            {
+                                "tempId": "sn1",
+                                "name": "Kickoff Task",
+                                "elementType": "manual_task",
+                                "provenance": "confirmed",
+                            }
+                        ],
+                        "edges": [],
+                    }
+                ],
+                "confirmedRequirements": [
+                    {
+                        "title": "Web Form Capture",
+                        "content": "Demo requests create HubSpot Contact records.",
+                        "targetNodeTempId": "n2",
+                    }
+                ],
+                "assumptions": [
+                    {
+                        "title": "Automated Deal Creation",
+                        "rationale": "Assumed automated deal creation on qualification.",
+                        "targetNodeTempId": "n3",
+                    }
+                ],
+                "openQuestions": [
+                    {
+                        "question": "What MQL threshold qualifies a Contact for Sales?",
+                        "context": "Not specified in customer notes.",
+                        "targetNodeTempId": "n2",
+                    }
+                ],
+                "subscriptionFlags": [
+                    {
+                        "feature": "Multiple Deal Pipelines",
+                        "note": "Verify HubSpot Sales Hub subscription tier.",
+                        "targetNodeTempId": "n3",
+                    }
+                ],
+            },
+            "stats": {"totalDiagrams": 2, "totalNodes": 5, "totalEdges": 2},
+            "meta": {
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "remainingRequests": 19,
+                "rateLimitPerHour": 20,
+            },
+        }
+        page.route(
+            "**/api/ai/status",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "enabled": True,
+                    "configured": True,
+                    "requiresAccessToken": True,
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "limits": {
+                        "maxTotalNodes": 60,
+                        "maxTotalEdges": 90,
+                        "maxDiagrams": 5,
+                        "maxOutputTokens": 6144,
+                    },
+                }),
+            ),
+        )
+        page.route(
+            "**/api/ai/generate",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(mock_proposal_resp),
+            ),
+        )
+
+        page.locator('button[title^="Project:"]').click()
+        page.wait_for_timeout(120)
+        page.get_by_role("button", name="New Project / Templates").click()
+        page.wait_for_timeout(150)
+        page.get_by_role("button", name="Describe with AI").click()
+        page.wait_for_timeout(150)
+
+        page.get_by_placeholder("e.g., Northstar Health — Lead-to-Deal").fill(
+            "Synthetic AI Co — Blueprint"
+        )
+        page.get_by_placeholder(
+            "Describe lead sources, CRM objects, lifecycle and pipeline stages"
+        ).fill(
+            "Inbound leads submit our website demo form, creating HubSpot Contact records and triggering Sales Deal creation."
+        )
+        page.get_by_placeholder("Enter consultant access code").fill("test-access-code")
+        page.get_by_role("button", name="Generate Preview").click()
+
+        # Visual Read-Only Diagram Preview should render nodes + summary sections
+        page.wait_for_selector('[data-testid="ai-proposal-visual-preview"] .react-flow__node', timeout=5000)
+        preview_node_count = page.locator(
+            '[data-testid="ai-proposal-visual-preview"] .react-flow__node'
+        ).count()
+        assert preview_node_count >= 4, f"Expected >=4 preview nodes, got {preview_node_count}"
+        assert page.get_by_text("AI Assumptions to Confirm").is_visible()
+        assert page.get_by_text("Open Discovery Questions").is_visible()
+        assert page.get_by_text("Subscription Verification Flags").is_visible()
+
+        # Subprocess switcher in preview works
+        page.get_by_role("button", name="↳ Onboarding Handoff").click()
+        page.wait_for_timeout(200)
+        assert page.locator(
+            '[data-testid="ai-proposal-visual-preview"] .react-flow__node'
+        ).count() >= 1
+
+        # Reject must be non-destructive (no new project created)
+        page.get_by_role("button", name="Reject").click()
+        page.wait_for_timeout(150)
+        after_reject_count = page.evaluate(
+            """() => {
+            const raw = localStorage.getItem('revops_blueprint_projects_v1');
+            return raw ? Object.keys(JSON.parse(raw)).length : 0;
+          }"""
+        )
+        assert after_reject_count == initial_project_count, (
+            f"Reject created an unwanted project ({after_reject_count} vs {initial_project_count})"
+        )
+
+        # Generate again and Accept & Create Project
+        page.get_by_role("button", name="Generate Preview").click()
+        page.wait_for_selector('[data-testid="ai-proposal-visual-preview"] .react-flow__node', timeout=5000)
+        page.get_by_role("button", name="Accept & Create Project").click()
+        page.wait_for_timeout(300)
+
+        after_accept_count = page.evaluate(
+            """() => {
+            const raw = localStorage.getItem('revops_blueprint_projects_v1');
+            return raw ? Object.keys(JSON.parse(raw)).length : 0;
+          }"""
+        )
+        assert after_accept_count == initial_project_count + 1, (
+            f"Expected project count to increment by 1 ({after_accept_count} vs {initial_project_count})"
+        )
+        assert page.locator(".react-flow__node").count() >= 4, (
+            "Accepted AI blueprint did not render on the editable canvas"
+        )
+
+        # Open Discovery Notebook and verify preserved provenance badges
+        page.locator("header button[title^='Discovery Notebook']").click()
+        page.wait_for_timeout(200)
+        page.get_by_role("button", name="Notes & Decisions", exact=False).click()
+        page.wait_for_timeout(200)
+        assert page.get_by_text("AI Assumption").first.is_visible(), (
+            "Expected AI Assumption provenance badge in Discovery Notebook"
+        )
+        assert page.get_by_text("Subscription Check").first.is_visible(), (
+            "Expected Subscription Check provenance badge in Discovery Notebook"
+        )
+        print("  [PASS] Phase B AI Documentarian flow verified (unavailable fallback, visual preview, non-destructive reject, accept & provenance)")
 
         browser.close()
 

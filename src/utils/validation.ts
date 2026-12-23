@@ -459,6 +459,17 @@ export function validateProjectObject(input: unknown): ProjectValidationResult {
         typeof rawMeta.crmLicensingContext === 'string' ? rawMeta.crmLicensingContext : '',
       industry: typeof rawMeta.industry === 'string' ? rawMeta.industry : '',
       consultantName: typeof rawMeta.consultantName === 'string' ? rawMeta.consultantName : '',
+      ...(typeof rawMeta.businessModel === 'string' && rawMeta.businessModel
+        ? { businessModel: rawMeta.businessModel }
+        : {}),
+      ...(typeof rawMeta.locationsOrUnits === 'string' && rawMeta.locationsOrUnits
+        ? { locationsOrUnits: rawMeta.locationsOrUnits }
+        : {}),
+      ...(rawMeta.architectureFocus === 'current_state' ||
+      rawMeta.architectureFocus === 'future_state' ||
+      rawMeta.architectureFocus === 'both'
+        ? { architectureFocus: rawMeta.architectureFocus }
+        : {}),
     },
     diagrams: candidate.diagrams as Record<string, Diagram>,
     diagramOrder: finalOrder,

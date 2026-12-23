@@ -32,6 +32,7 @@ import {
   saveStoredProjects,
   saveThemePreference,
 } from '../utils/storage';
+import { validateProjectObject } from '../utils/validation';
 
 interface ProjectSnapshot {
   diagrams: Record<string, Diagram>;
@@ -123,6 +124,7 @@ interface BlueprintStoreState {
   createBlankProjectAction: (name: string, profile: CRMProfile) => void;
   createProjectFromTemplate: (templateId: string) => void;
   importProjectAction: (project: Project) => void;
+  applyGeneratedProject: (project: Project) => boolean;
   renameProject: (projectId: string, name: string) => void;
   duplicateProject: (projectId: string) => void;
   deleteProject: (projectId: string) => void;
@@ -645,6 +647,40 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
       };
     });
     get().showToast(`Imported "${imported.name}"`, 'success');
+  },
+
+  applyGeneratedProject: (project) => {
+    const validation = validateProjectObject(project);
+    if (!validation.valid || !validation.project) {
+      get().showToast(
+        validation.errors[0] || 'Generated project failed validation and was not applied.',
+        'error'
+      );
+      return false;
+    }
+
+    const existingProjects = get().projects;
+    const validProject = deepClone(validation.project);
+    if (existingProjects[validProject.id]) {
+      validProject.id = createId('proj');
+    }
+
+    set((state) => {
+      const projects = { ...state.projects, [validProject.id]: validProject };
+      const pState = persistState(projects, validProject.id);
+      return {
+        projects,
+        activeProjectId: validProject.id,
+        selectedNodeIds: [],
+        selectedEdgeId: null,
+        editingNodeId: null,
+        persistenceStatus: pState.persistenceStatus,
+        persistenceError: pState.persistenceError,
+        lastSavedAt: pState.lastSavedAt ?? state.lastSavedAt,
+      };
+    });
+    get().showToast(`Created AI blueprint "${validProject.name}"`, 'success');
+    return true;
   },
 
   renameProject: (projectId, name) => {

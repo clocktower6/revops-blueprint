@@ -14,6 +14,7 @@
     "test:browser": "python3 tests/browser-mount.spec.py"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "@xyflow/react": "^12.11.5",
     "dagre": "^0.8.5",
     "html-to-image": "^1.11.11",
@@ -21,12 +22,14 @@
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "zod": "^4.6.7",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
     "@types/dagre": "^0.7.52",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
+    "@vercel/node": "^44.0.0",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.20",
     "jsdom": "^25.0.1",

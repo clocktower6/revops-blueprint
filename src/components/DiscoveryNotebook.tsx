@@ -441,12 +441,35 @@ export const DiscoveryNotebook: React.FC = () => {
                     className="rounded-lg border border-slate-200 dark:border-[#2C323D] bg-white dark:bg-[#1B1F27] p-3 space-y-1.5"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${meta.badge}`}
-                      >
-                        <Icon className="w-3 h-3" />
-                        {meta.label}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${meta.badge}`}
+                        >
+                          <Icon className="w-3 h-3" />
+                          {meta.label}
+                        </span>
+                        {typeof entry.extensionData?.aiProvenance === 'string' && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                              entry.extensionData.aiProvenance === 'confirmed'
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                : entry.extensionData.aiProvenance === 'assumption'
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  : entry.extensionData.aiProvenance === 'subscription_flag'
+                                    ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
+                                    : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                            }`}
+                          >
+                            {entry.extensionData.aiProvenance === 'confirmed'
+                              ? 'Confirmed'
+                              : entry.extensionData.aiProvenance === 'assumption'
+                                ? 'AI Assumption'
+                                : entry.extensionData.aiProvenance === 'subscription_flag'
+                                  ? 'Subscription Check'
+                                  : 'Open Question'}
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() => deleteDiscoveryEntry(entry.id)}

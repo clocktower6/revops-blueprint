@@ -1,39 +1,212 @@
-import React, { useState } from 'react';
-import { AlertTriangle, FilePlus2, LayoutTemplate, X } from 'lucide-react';
-import { CRMProfile } from '../types/schema';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  FilePlus2,
+  KeyRound,
+  LayoutTemplate,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { CRMProfile, Project } from '../types/schema';
+import {
+  AiArchitectureProposal,
+  AiProjectContext,
+  AiStatusResponse,
+} from '../types/ai';
 import { PROFILE_META } from '../catalog/elements';
 import { STARTER_TEMPLATES } from '../templates/starterTemplates';
 import { useBlueprintStore } from '../store/useBlueprintStore';
+import {
+  AiClientError,
+  AiGenerateResponse,
+  generateArchitecture,
+  getAiStatus,
+  getSessionAiToken,
+  setSessionAiToken,
+} from '../services/aiClient';
+import { AiProposalPreview } from './AiProposalPreview';
 
 interface ProjectModalProps {
   open: boolean;
   onClose: () => void;
 }
 
+const DEFAULT_AI_CONTEXT: AiProjectContext = {
+  projectName: '',
+  industry: '',
+  businessModel: '',
+  profile: 'hubspot',
+  crmLicensingContext: '',
+  locationsOrUnits: '',
+  stateTag: 'current_state',
+};
+
 export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => {
   const createBlankProjectAction = useBlueprintStore((s) => s.createBlankProjectAction);
   const createProjectFromTemplate = useBlueprintStore((s) => s.createProjectFromTemplate);
+  const applyGeneratedProject = useBlueprintStore((s) => s.applyGeneratedProject);
 
-  const [tab, setTab] = useState<'templates' | 'blank'>('templates');
+  const [tab, setTab] = useState<'templates' | 'blank' | 'ai'>('templates');
   const [projectName, setProjectName] = useState('');
   const [profile, setProfile] = useState<CRMProfile>('hubspot');
 
+  // AI Documentarian state (local to modal; never mutates workspace until accepted)
+  const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
+  const [aiStatusLoading, setAiStatusLoading] = useState(false);
+  const [aiContext, setAiContext] = useState<AiProjectContext>(DEFAULT_AI_CONTEXT);
+  const [aiDescription, setAiDescription] = useState('');
+  const [accessToken, setAccessToken] = useState(() => getSessionAiToken());
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState<{ message: string; details?: string[] } | null>(null);
+  const [proposalState, setProposalState] = useState<{
+    proposal: AiArchitectureProposal;
+    context: AiProjectContext;
+    meta?: AiGenerateResponse['meta'];
+  } | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!open || tab !== 'ai') return;
+    let active = true;
+    setAiStatusLoading(true);
+    const controller = new AbortController();
+    getAiStatus(controller.signal)
+      .then((status) => {
+        if (active) setAiStatus(status);
+      })
+      .finally(() => {
+        if (active) setAiStatusLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [open, tab]);
+
+  useEffect(() => {
+    if (!open && abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+      setAiGenerating(false);
+    }
+  }, [open]);
+
   if (!open) return null;
+
+  const handleClose = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setAiGenerating(false);
+    onClose();
+  };
 
   const handleCreateBlank = (e: React.FormEvent) => {
     e.preventDefault();
     createBlankProjectAction(projectName.trim() || 'Untitled RevOps Blueprint', profile);
     setProjectName('');
-    onClose();
+    handleClose();
   };
+
+  const runAiGeneration = async () => {
+    const trimmedDescription = aiDescription.trim();
+    if (trimmedDescription.length < 10) {
+      setAiError({
+        message: 'Please describe the business process in at least 10 characters.',
+      });
+      return;
+    }
+
+    if (aiStatus?.requiresAccessToken && !accessToken.trim()) {
+      setAiError({
+        message: 'Enter your AI access code to generate an architecture proposal.',
+      });
+      return;
+    }
+
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setAiGenerating(true);
+    setAiError(null);
+
+    if (accessToken.trim()) {
+      setSessionAiToken(accessToken);
+    }
+
+    const requestContext: AiProjectContext = {
+      ...aiContext,
+      projectName: aiContext.projectName.trim(),
+      industry: aiContext.industry.trim(),
+      businessModel: aiContext.businessModel.trim(),
+      crmLicensingContext: aiContext.crmLicensingContext.trim(),
+      locationsOrUnits: aiContext.locationsOrUnits.trim(),
+    };
+
+    try {
+      const response = await generateArchitecture(
+        { context: requestContext, description: trimmedDescription },
+        accessToken,
+        controller.signal
+      );
+      setProposalState({
+        proposal: response.proposal,
+        context: requestContext,
+        meta: response.meta,
+      });
+    } catch (err) {
+      if (err instanceof AiClientError) {
+        if (err.code === 'ABORTED') return;
+        setAiError({ message: err.message, details: err.details });
+      } else {
+        setAiError({
+          message: 'Unexpected error while generating blueprint proposal.',
+        });
+      }
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      setAiGenerating(false);
+    }
+  };
+
+  const handleAcceptProposal = (generatedProject: Project) => {
+    const ok = applyGeneratedProject(generatedProject);
+    if (ok) {
+      setProposalState(null);
+      setAiDescription('');
+      setAiContext(DEFAULT_AI_CONTEXT);
+      setAiError(null);
+      handleClose();
+    }
+  };
+
+  const handleRejectProposal = () => {
+    // Non-destructive: discards only modal preview state; never touches workspace projects
+    setProposalState(null);
+    setAiError(null);
+  };
+
+  const isWideModal = tab === 'ai' && Boolean(proposalState);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
-        className="w-full max-w-2xl rounded-xl border border-slate-200 dark:border-[#2C323D] bg-white dark:bg-[#181B20] shadow-2xl overflow-hidden"
+        className={`w-full ${
+          isWideModal ? 'max-w-5xl' : tab === 'ai' ? 'max-w-3xl' : 'max-w-2xl'
+        } rounded-xl border border-slate-200 dark:border-[#2C323D] bg-white dark:bg-[#181B20] shadow-2xl overflow-hidden transition-[max-width] duration-150`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#262B35] px-5 py-3.5">
@@ -42,12 +215,13 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
               Create New RevOps Blueprint Project
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Start from a realistic RevOps reference architecture or an empty canvas.
+              Start from a reference architecture, an empty canvas, or describe your business with AI Documentarian.
             </p>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
+            aria-label="Close modal"
             className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#22262F]"
           >
             <X className="w-4 h-4" />
@@ -79,9 +253,21 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
             <FilePlus2 className="w-3.5 h-3.5" />
             Blank Project
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('ai')}
+            className={`inline-flex items-center gap-1.5 pb-2.5 border-b-2 transition-colors ${
+              tab === 'ai'
+                ? 'border-[#F97316] text-[#F97316]'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Describe with AI
+          </button>
         </div>
 
-        {tab === 'templates' ? (
+        {tab === 'templates' && (
           <div className="max-h-[420px] overflow-y-auto p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
             {STARTER_TEMPLATES.map((tpl) => (
               <button
@@ -89,7 +275,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
                 type="button"
                 onClick={() => {
                   createProjectFromTemplate(tpl.id);
-                  onClose();
+                  handleClose();
                 }}
                 className="group flex flex-col justify-between rounded-lg border border-slate-200 dark:border-[#2C323D] bg-slate-50/70 dark:bg-[#14171D] p-3.5 text-left hover:border-[#F97316] hover:bg-orange-500/5 transition-all"
               >
@@ -114,7 +300,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
               </button>
             ))}
           </div>
-        ) : (
+        )}
+
+        {tab === 'blank' && (
           <form onSubmit={handleCreateBlank} className="p-5 space-y-4">
             <div>
               <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
@@ -159,7 +347,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#262B35]">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="rounded-md px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#22262F]"
               >
                 Cancel
@@ -173,6 +361,269 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
             </div>
           </form>
         )}
+
+        {tab === 'ai' &&
+          (proposalState ? (
+            <AiProposalPreview
+              proposal={proposalState.proposal}
+              context={proposalState.context}
+              meta={proposalState.meta}
+              regenerating={aiGenerating}
+              onAccept={handleAcceptProposal}
+              onRegenerate={runAiGeneration}
+              onReject={handleRejectProposal}
+            />
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAiGeneration();
+              }}
+              className="max-h-[75vh] overflow-y-auto p-5 space-y-4"
+            >
+              {/* Status banner when unavailable or loading */}
+              {aiStatusLoading && !aiStatus && (
+                <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#14171D] px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F97316]" />
+                  Checking AI Documentarian availability...
+                </div>
+              )}
+
+              {aiStatus && (!aiStatus.enabled || !aiStatus.configured) && (
+                <div
+                  data-testid="ai-unavailable-banner"
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1"
+                >
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    AI Documentarian is not currently available
+                  </div>
+                  <p className="text-[11px] leading-relaxed">
+                    {aiStatus.reason ||
+                      'AI generation is not configured on this server. You can continue using Starter Templates or Blank Project manually.'}
+                  </p>
+                </div>
+              )}
+
+              {/* Context Grid (all fields optional/unknown-friendly) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    Project Name <span className="font-normal normal-case">(optional)</span>
+                  </label>
+                  <input
+                    value={aiContext.projectName}
+                    onChange={(e) =>
+                      setAiContext((prev) => ({ ...prev, projectName: e.target.value }))
+                    }
+                    placeholder="e.g., Northstar Health — Lead-to-Deal"
+                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    CRM Platform
+                  </label>
+                  <select
+                    value={aiContext.profile}
+                    onChange={(e) =>
+                      setAiContext((prev) => ({
+                        ...prev,
+                        profile: e.target.value as CRMProfile,
+                      }))
+                    }
+                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                  >
+                    {(Object.keys(PROFILE_META) as CRMProfile[]).map((p) => (
+                      <option key={p} value={p}>
+                        {PROFILE_META[p].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    Industry <span className="font-normal normal-case">(optional)</span>
+                  </label>
+                  <input
+                    value={aiContext.industry}
+                    onChange={(e) =>
+                      setAiContext((prev) => ({ ...prev, industry: e.target.value }))
+                    }
+                    placeholder="e.g., B2B SaaS, Multi-Location Dental, Manufacturing"
+                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    Business Model <span className="font-normal normal-case">(optional)</span>
+                  </label>
+                  <input
+                    value={aiContext.businessModel}
+                    onChange={(e) =>
+                      setAiContext((prev) => ({ ...prev, businessModel: e.target.value }))
+                    }
+                    placeholder="e.g., B2B Direct Sales, Franchise, B2C High-Velocity"
+                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    CRM Subscription Level{' '}
+                    <span className="font-normal normal-case">(if known)</span>
+                  </label>
+                  <input
+                    value={aiContext.crmLicensingContext}
+                    onChange={(e) =>
+                      setAiContext((prev) => ({
+                        ...prev,
+                        crmLicensingContext: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g., HubSpot Sales Pro + Marketing Starter (or Unknown)"
+                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Locations / Units
+                    </label>
+                    <input
+                      value={aiContext.locationsOrUnits}
+                      onChange={(e) =>
+                        setAiContext((prev) => ({
+                          ...prev,
+                          locationsOrUnits: e.target.value,
+                        }))
+                      }
+                      placeholder="e.g., 12 clinics"
+                      className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Architecture State
+                    </label>
+                    <select
+                      value={aiContext.stateTag}
+                      onChange={(e) =>
+                        setAiContext((prev) => ({
+                          ...prev,
+                          stateTag: e.target.value as 'current_state' | 'future_state',
+                        }))
+                      }
+                      className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                    >
+                      <option value="current_state">Current State</option>
+                      <option value="future_state">Future State</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Natural-Language Description */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Business Description or Discovery Notes
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    {aiDescription.length}/12000
+                  </span>
+                </div>
+                <textarea
+                  rows={5}
+                  value={aiDescription}
+                  onChange={(e) => setAiDescription(e.target.value)}
+                  maxLength={12000}
+                  placeholder="Describe lead sources, CRM objects, lifecycle and pipeline stages, automations, manual handoffs, external integrations, exceptions, and any open questions..."
+                  className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-2 text-xs leading-relaxed text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316] resize-y"
+                />
+              </div>
+
+              {/* Session Access Code (only shown when server requires it) */}
+              {aiStatus?.requiresAccessToken && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    <KeyRound className="w-3 h-3 text-[#F97316]" />
+                    AI Access Code <span className="font-normal normal-case">(stored for this browser session only)</span>
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={accessToken}
+                    onChange={(e) => setAccessToken(e.target.value)}
+                    placeholder="Enter consultant access code"
+                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                  />
+                </div>
+              )}
+
+              {/* Privacy disclosure */}
+              <div className="flex items-start gap-2 rounded-lg border border-slate-200 dark:border-[#262B35] bg-slate-50/70 dark:bg-[#14171D] px-3 py-2 text-[11px] text-slate-600 dark:text-slate-400">
+                <ShieldCheck className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
+                <p className="leading-relaxed">
+                  Only the context and description entered above will be sent to the configured AI provider ({aiStatus?.provider || 'gemini'}). Avoid pasting sensitive customer PII or credentials. You will review a read-only visual preview before anything is added to your workspace.
+                </p>
+              </div>
+
+              {/* Error banner */}
+              {aiError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300 space-y-1"
+                >
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    {aiError.message}
+                  </div>
+                  {aiError.details && aiError.details.length > 0 && (
+                    <ul className="list-disc pl-5 text-[11px] space-y-0.5">
+                      {aiError.details.map((d, idx) => (
+                        <li key={idx}>{d}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#262B35]">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="rounded-md px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#22262F]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    aiGenerating ||
+                    Boolean(aiStatus && (!aiStatus.enabled || !aiStatus.configured))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#F97316] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#EA580C] disabled:opacity-50"
+                >
+                  {aiGenerating ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Generating Proposal...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Generate Preview
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          ))}
       </div>
     </div>
   );
