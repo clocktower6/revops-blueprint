@@ -39,9 +39,25 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
   const [draftName, setDraftName] = useState(node.semantics.name);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [draftDescription, setDraftDescription] = useState(node.semantics.description);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+
   useEffect(() => {
     setDraftName(node.semantics.name);
   }, [node.semantics.name]);
+
+  useEffect(() => {
+    if (!editingDescription) {
+      setDraftDescription(node.semantics.description);
+    }
+  }, [node.semantics.description, editingDescription]);
+
+  useEffect(() => {
+    if (!node.visual.expanded && editingDescription) {
+      setEditingDescription(false);
+    }
+  }, [node.visual.expanded, editingDescription]);
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -49,6 +65,14 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
       inputRef.current.select();
     }
   }, [isEditing]);
+
+  useEffect(() => {
+    if (editingDescription && descRef.current) {
+      descRef.current.focus();
+      const len = descRef.current.value.length;
+      descRef.current.setSelectionRange(len, len);
+    }
+  }, [editingDescription]);
 
   const commitRename = () => {
     const trimmed = draftName.trim();
@@ -60,8 +84,20 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
     setEditingNodeId(null);
   };
 
+  const commitDescription = () => {
+    if (draftDescription !== node.semantics.description) {
+      updateNodeSemantics(id, { description: draftDescription }, true);
+    }
+    setEditingDescription(false);
+  };
+
+  const cancelDescription = () => {
+    setDraftDescription(node.semantics.description);
+    setEditingDescription(false);
+  };
+
   const handleCardDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (isEditing) return;
+    if (isEditing || editingDescription) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest(NO_EXPAND_SELECTOR)) return;
     e.stopPropagation();
@@ -253,16 +289,68 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
       {/* Level 2: Expanded Card Body (in-place, no animation jank or auto-reflow) */}
       {isExpanded && (
         <div className="border-t border-slate-200 dark:border-[#2C323D] bg-slate-50/70 dark:bg-[#15181F] pl-3.5 pr-3 py-2.5 rounded-b-lg space-y-2 text-[11px]">
-          {node.semantics.description && (
-            <div>
-              <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
-                Description
-              </div>
-              <p className="mt-0.5 text-slate-700 dark:text-slate-300 leading-snug">
-                {node.semantics.description}
-              </p>
+          <div data-no-expand="true">
+            <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
+              Description
             </div>
-          )}
+            {editingDescription ? (
+              <textarea
+                ref={descRef}
+                rows={3}
+                data-no-expand="true"
+                data-inline-description-input={id}
+                value={draftDescription}
+                onChange={(e) => setDraftDescription(e.target.value)}
+                onBlur={commitDescription}
+                onMouseDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    commitDescription();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    cancelDescription();
+                  }
+                }}
+                placeholder="Add description..."
+                className="nodrag nopan nowheel mt-1 w-full resize-y rounded border border-[#F97316] bg-white dark:bg-[#111317] px-2 py-1 text-[11px] leading-snug text-slate-900 dark:text-slate-100 outline-none select-text"
+              />
+            ) : (
+              <div
+                role="button"
+                tabIndex={0}
+                data-no-expand="true"
+                data-inline-description={id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDraftDescription(node.semantics.description);
+                  setEditingDescription(true);
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDraftDescription(node.semantics.description);
+                    setEditingDescription(true);
+                  }
+                }}
+                title="Click to edit description (Ctrl/Cmd+Enter to save, Esc to cancel)"
+                className={`nodrag nopan mt-0.5 rounded px-1 -mx-1 py-0.5 cursor-text transition-colors hover:bg-slate-200/60 dark:hover:bg-[#232833] leading-snug whitespace-pre-wrap ${
+                  node.semantics.description
+                    ? 'text-slate-700 dark:text-slate-300'
+                    : 'italic text-slate-400 dark:text-slate-500'
+                }`}
+              >
+                {node.semantics.description || 'Add description...'}
+              </div>
+            )}
+          </div>
 
           {node.semantics.businessRequirements && (
             <div>
@@ -285,14 +373,6 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
               </p>
             </div>
           )}
-
-          {!node.semantics.description &&
-            !node.semantics.businessRequirements &&
-            !node.semantics.notes && (
-              <p className="italic text-slate-400">
-                No requirements or notes added yet. Edit in Properties Inspector.
-              </p>
-            )}
 
           <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 dark:border-[#252A34] text-[10px] text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1 truncate">

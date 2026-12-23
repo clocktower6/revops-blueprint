@@ -133,4 +133,37 @@ describe('UAT usability refinements (expand, edge reconnect/delete, undo/redo)',
         .nodes.find((n) => n.id === node.id)!.visual.expanded
     ).toBe(initial);
   });
+
+  it('commits multiline description edits as a single undo/redo step', () => {
+    const store = useBlueprintStore.getState();
+    const node = store.getActiveDiagram().nodes.find((n) => !n.isContainer)!;
+    const originalDesc = node.semantics.description;
+    const updatedDesc = 'Line 1: Capture inbound lead\nLine 2: Route to SDR queue';
+
+    store.updateNodeSemantics(node.id, { description: updatedDesc }, true);
+    expect(
+      useBlueprintStore
+        .getState()
+        .getActiveDiagram()
+        .nodes.find((n) => n.id === node.id)!.semantics.description
+    ).toBe(updatedDesc);
+
+    useBlueprintStore.getState().undo();
+    expect(
+      useBlueprintStore
+        .getState()
+        .getActiveDiagram()
+        .nodes.find((n) => n.id === node.id)!.semantics.description
+    ).toBe(originalDesc);
+
+    useBlueprintStore.getState().redo();
+    expect(
+      useBlueprintStore
+        .getState()
+        .getActiveDiagram()
+        .nodes.find((n) => n.id === node.id)!.semantics.description
+    ).toBe(updatedDesc);
+
+    useBlueprintStore.getState().undo();
+  });
 });

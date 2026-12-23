@@ -54,9 +54,7 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
 
   const pathStyle = edge?.visual?.pathStyle || relMeta.defaultPath;
   const strokeStyle = edge?.visual?.strokeStyle || relMeta.defaultStroke;
-  const strokeColor = selected
-    ? '#F97316'
-    : edge?.visual?.color || relMeta.defaultColor;
+  const effectiveColor = edge?.visual?.color || relMeta.defaultColor;
 
   let edgePath = '';
   let labelX = 0;
@@ -135,9 +133,11 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
         <path
           d={edgePath}
           fill="none"
-          stroke="rgba(249, 115, 22, 0.28)"
-          strokeWidth={10}
+          stroke={effectiveColor}
+          strokeOpacity={0.32}
+          strokeWidth={11}
           strokeLinecap="round"
+          data-edge-glow={id}
           className="pointer-events-none blueprint-no-export"
         />
       )}
@@ -148,8 +148,8 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
         markerEnd={markerEnd}
         markerStart={markerStart}
         style={{
-          stroke: strokeColor,
-          strokeWidth: selected ? 2.75 : 1.85,
+          stroke: effectiveColor,
+          strokeWidth: selected ? 3 : 1.85,
           strokeDasharray: dashArray,
         }}
       />
@@ -187,16 +187,26 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
                 }
               }}
               placeholder="Connection label..."
-              className="rounded border border-[#F97316] bg-white dark:bg-[#181B20] px-2.5 py-0.5 text-[11px] font-medium text-slate-900 dark:text-slate-100 shadow-md outline-none min-w-[110px]"
+              style={{ borderColor: effectiveColor }}
+              className="rounded border bg-white dark:bg-[#181B20] px-2.5 py-0.5 text-[11px] font-medium text-slate-900 dark:text-slate-100 shadow-md outline-none min-w-[110px]"
             />
           ) : displayLabel || cardinality || selected ? (
             <div
               data-edge-label={id}
+              data-edge-color={effectiveColor}
               title="Click to select connection • Double-click to edit label"
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-snug whitespace-nowrap cursor-pointer transition-colors ${
+              style={
                 selected
-                  ? 'border-[#F97316] bg-[#FFF7ED] dark:bg-[#2A1E15] text-[#C2410C] dark:text-[#FB923C] ring-2 ring-[#F97316]/30 shadow-md'
-                  : 'border-slate-300 dark:border-[#3A4252] bg-white dark:bg-[#181B20] text-slate-800 dark:text-slate-100 shadow-sm hover:border-slate-400 dark:hover:border-slate-400'
+                  ? {
+                      borderColor: effectiveColor,
+                      boxShadow: `0 0 0 2px color-mix(in srgb, ${effectiveColor} 32%, transparent), 0 2px 6px rgba(15, 23, 42, 0.16)`,
+                    }
+                  : undefined
+              }
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] leading-snug whitespace-nowrap cursor-pointer transition-colors ${
+                selected
+                  ? 'font-semibold bg-white dark:bg-[#181B20] text-slate-900 dark:text-white'
+                  : 'font-medium border-slate-300 dark:border-[#3A4252] bg-white dark:bg-[#181B20] text-slate-800 dark:text-slate-100 shadow-sm hover:border-slate-400 dark:hover:border-slate-400'
               }`}
             >
               <span>{displayLabel || (selected ? 'Double-click to label' : '')}</span>

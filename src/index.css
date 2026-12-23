@@ -31,10 +31,24 @@
 }
 
 /* React Flow theme refinements */
+.react-flow__pane {
+  cursor: grab;
+}
+
+.react-flow__pane.dragging,
+.react-flow__pane:active {
+  cursor: grabbing;
+}
+
+.react-flow__edge-interaction {
+  cursor: pointer;
+}
+
 .react-flow__handle {
   width: 11px !important;
   height: 11px !important;
   border-width: 2px !important;
+  cursor: crosshair;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.14s ease, transform 0.12s ease, background-color 0.12s ease,
@@ -81,7 +95,7 @@
   z-index: 25 !important;
 }
 
-/* Draggable reconnection endpoint handles on selected edges */
+/* Draggable reconnection endpoint handles on selected edges (preserve edge's own color) */
 .react-flow__edgeupdater {
   opacity: 0;
   pointer-events: none;
@@ -94,18 +108,18 @@
   cursor: grab;
   r: 6px;
   fill: #ffffff;
-  stroke: #f97316;
+  stroke: var(--selected-edge-color, #f97316);
   stroke-width: 2.5px;
 }
 
 .dark .react-flow__edge.selected .react-flow__edgeupdater {
   fill: #181b20;
-  stroke: #f97316;
+  stroke: var(--selected-edge-color, #f97316);
 }
 
 .react-flow__edge.selected .react-flow__edgeupdater:hover {
   r: 7px;
-  fill: #f97316;
+  fill: var(--selected-edge-color, #f97316);
   stroke: #ffffff;
 }
 
