@@ -50,6 +50,8 @@ export const DiscoveryNotebook: React.FC = () => {
   const project = useBlueprintStore((s) => s.getActiveProject());
   const diagram = useBlueprintStore((s) => s.getActiveDiagram());
   const selectedNodeIds = useBlueprintStore((s) => s.selectedNodeIds);
+  const notebookScope = useBlueprintStore((s) => s.notebookScope);
+  const setNotebookScope = useBlueprintStore((s) => s.setNotebookScope);
   const setNotebookOpen = useBlueprintStore((s) => s.setNotebookOpen);
   const addDiscoveryEntry = useBlueprintStore((s) => s.addDiscoveryEntry);
   const updateDiscoveryEntry = useBlueprintStore((s) => s.updateDiscoveryEntry);
@@ -128,12 +130,26 @@ export const DiscoveryNotebook: React.FC = () => {
     return items;
   }, [project.diagrams, project.discoveryNotebook]);
 
-  const visibleQuestions = aggregatedQuestions.filter((q) =>
+  const scopedQuestions = useMemo(() => {
+    if (notebookScope === 'entire_project') return aggregatedQuestions;
+    return aggregatedQuestions.filter((q) => q.diagramId === diagram.id);
+  }, [aggregatedQuestions, notebookScope, diagram.id]);
+
+  const visibleQuestions = scopedQuestions.filter((q) =>
     showResolved ? true : !q.resolved
   );
-  const unresolvedCount = aggregatedQuestions.filter((q) => !q.resolved).length;
+  const unresolvedCount = scopedQuestions.filter((q) => !q.resolved).length;
+  const activeDiagramUnresolvedCount = aggregatedQuestions.filter(
+    (q) => !q.resolved && q.diagramId === diagram.id
+  ).length;
+  const projectUnresolvedCount = aggregatedQuestions.filter((q) => !q.resolved).length;
 
-  const visibleEntries = project.discoveryNotebook.filter((e) =>
+  const scopedEntries = useMemo(() => {
+    if (notebookScope === 'entire_project') return project.discoveryNotebook;
+    return project.discoveryNotebook.filter((e) => e.linkedDiagramId === diagram.id);
+  }, [project.discoveryNotebook, notebookScope, diagram.id]);
+
+  const visibleEntries = scopedEntries.filter((e) =>
     filterType === 'all' ? true : e.type === filterType
   );
 
@@ -170,6 +186,41 @@ export const DiscoveryNotebook: React.FC = () => {
         </button>
       </div>
 
+      {/* Scope Toggle: Active Diagram vs Entire Project */}
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-[#262B35] bg-slate-50/70 dark:bg-[#111317]/60 px-4 py-2">
+        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+          Scope
+        </span>
+        <div
+          role="group"
+          aria-label="Discovery Notebook Scope"
+          className="inline-flex rounded-md border border-slate-200 dark:border-[#2C323D] bg-white dark:bg-[#181B20] p-0.5 text-[11px] font-medium"
+        >
+          <button
+            type="button"
+            onClick={() => setNotebookScope('active_diagram')}
+            className={`rounded px-2.5 py-1 transition-colors ${
+              notebookScope === 'active_diagram'
+                ? 'bg-[#F97316] text-white font-semibold'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Active Diagram ({activeDiagramUnresolvedCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setNotebookScope('entire_project')}
+            className={`rounded px-2.5 py-1 transition-colors ${
+              notebookScope === 'entire_project'
+                ? 'bg-[#F97316] text-white font-semibold'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Entire Project ({projectUnresolvedCount})
+          </button>
+        </div>
+      </div>
+
       {/* Tabs */}
       <div className="flex border-b border-slate-200 dark:border-[#262B35] px-4 pt-2 gap-4 text-xs font-semibold">
         <button
@@ -192,7 +243,7 @@ export const DiscoveryNotebook: React.FC = () => {
               : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
           }`}
         >
-          Notes & Decisions ({project.discoveryNotebook.length})
+          Notes & Decisions ({scopedEntries.length})
         </button>
       </div>
 
@@ -200,10 +251,12 @@ export const DiscoveryNotebook: React.FC = () => {
       {activeTab === 'questions' && (
         <div className="flex flex-1 flex-col overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#232730] px-4 py-2 text-xs">
-            <span className="text-slate-500 dark:text-slate-400">
-              Aggregated across all diagrams & elements
+            <span className="truncate text-slate-500 dark:text-slate-400">
+              {notebookScope === 'active_diagram'
+                ? `Showing questions for "${diagram.name}"`
+                : 'Aggregated across all diagrams & project'}
             </span>
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+            <label className="ml-2 shrink-0 inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={showResolved}
@@ -217,7 +270,8 @@ export const DiscoveryNotebook: React.FC = () => {
           <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
             {visibleQuestions.length === 0 ? (
               <div className="rounded-lg border border-dashed border-slate-200 dark:border-[#2C323D] p-6 text-center text-xs text-slate-400">
-                No {showResolved ? '' : 'unresolved '}open questions across this project.
+                No {showResolved ? '' : 'unresolved '}open questions in{' '}
+                {notebookScope === 'active_diagram' ? 'the active diagram' : 'this project'}.
               </div>
             ) : (
               visibleQuestions.map((item) => (

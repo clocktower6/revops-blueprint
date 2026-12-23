@@ -16,6 +16,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from playwright.sync_api import sync_playwright
@@ -86,7 +87,10 @@ def run_tests(base_url: str) -> None:
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 720}, accept_downloads=True
+        )
+        page = context.new_page()
         page.on("pageerror", lambda e: page_errors.append(str(e)))
         page.on(
             "console",
@@ -118,7 +122,133 @@ def run_tests(base_url: str) -> None:
         page.set_viewport_size({"width": 1280, "height": 720})
         page.wait_for_timeout(200)
 
-        # 3. Click-to-add unoccupied positioning (should not overlap or enter container)
+        # 3. Visual Exports on clean starter template (Dark PNG, Light PNG, PDF < 5 MB, MD, CSV)
+        page.get_by_title("Export Diagram or Project").click()
+        with page.expect_download(timeout=20000) as dl_png_dark:
+            page.get_by_text("Export PNG Image").click()
+        dark_png_path = dl_png_dark.value.path()
+        with open(dark_png_path, "rb") as f:
+            assert f.read(4) == b"\x89PNG", "Dark PNG export invalid header"
+        dark_png_size = os.path.getsize(dark_png_path)
+        assert dark_png_size > 5000
+
+        # Switch to Light Mode and verify Light PNG export
+        page.get_by_title("Switch to Light Mode").click()
+        page.wait_for_timeout(200)
+        page.get_by_title("Export Diagram or Project").click()
+        with page.expect_download(timeout=20000) as dl_png_light:
+            page.get_by_text("Export PNG Image").click()
+        light_png_path = dl_png_light.value.path()
+        with open(light_png_path, "rb") as f:
+            assert f.read(4) == b"\x89PNG", "Light PNG export invalid header"
+        light_png_size = os.path.getsize(light_png_path)
+        assert light_png_size > 5000
+
+        # Switch back to Dark Mode and verify PDF export (< 5 MB)
+        page.get_by_title("Switch to Dark Mode").click()
+        page.wait_for_timeout(200)
+        page.get_by_title("Export Diagram or Project").click()
+        with page.expect_download(timeout=20000) as dl_pdf:
+            page.get_by_text("Print-Friendly PDF + Table").click()
+        pdf_path = dl_pdf.value.path()
+        with open(pdf_path, "rb") as f:
+            assert f.read(4) == b"%PDF", "PDF export invalid header"
+        pdf_size = os.path.getsize(pdf_path)
+        assert pdf_size < 5 * 1024 * 1024, (
+            f"PDF exceeded 5 MB target: {pdf_size / 1024 / 1024:.2f} MB"
+        )
+        print(
+            f"  [PASS] Visual exports verified (Dark PNG={dark_png_size/1024:.0f} KB, "
+            f"Light PNG={light_png_size/1024:.0f} KB, PDF={pdf_size/1024:.0f} KB / {pdf_size/1024/1024:.2f} MB)"
+        )
+
+        # Export JSON, MD, CSV for downstream verification
+        page.get_by_title("Export Diagram or Project").click()
+        with page.expect_download(timeout=15000) as dl_json:
+            page.get_by_text("Editable Project JSON").click()
+        exported_json_path = dl_json.value.path()
+
+        page.get_by_title("Export Diagram or Project").click()
+        with page.expect_download(timeout=15000) as dl_md:
+            page.get_by_text("Markdown Inventory (.md)").click()
+        md_text = open(dl_md.value.path(), "r", encoding="utf-8").read()
+        assert "Elements Inventory" in md_text and "Discovery Notes & Open Questions" in md_text
+
+        page.get_by_title("Export Diagram or Project").click()
+        with page.expect_download(timeout=15000) as dl_csv:
+            page.get_by_text("Structured Inventory (.csv)").click()
+        csv_text = open(dl_csv.value.path(), "r", encoding="utf-8").read()
+        assert "DiscoveryNote" in csv_text and "OpenQuestion" in csv_text
+        print("  [PASS] Markdown and CSV inventory exports verified")
+
+        # 4. Real Browser File-Upload JSON Import (valid + malformed + unsupported rejection)
+        proj_btn = page.locator("header button[title^='Project:']").first
+        orig_proj_title = proj_btn.get_attribute("title")
+
+        # Valid import via real file chooser
+        proj_btn.click()
+        with page.expect_file_chooser(timeout=5000) as fc_info:
+            page.get_by_text("Import JSON Project").click()
+        fc_info.value.set_files(exported_json_path)
+        page.wait_for_timeout(400)
+        new_proj_title = proj_btn.get_attribute("title")
+        assert "(Imported)" in (new_proj_title or ""), (
+            f"Expected imported project name with (Imported), got {new_proj_title!r}"
+        )
+        assert new_proj_title != orig_proj_title
+
+        # Malformed JSON rejection via real file chooser
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as bad_f:
+            bad_f.write("{not valid json")
+            bad_path = bad_f.name
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as unsup_f:
+            unsup_f.write('{"unsupported": true}')
+            unsup_path = unsup_f.name
+        try:
+            proj_btn.click()
+            with page.expect_file_chooser(timeout=5000) as fc_bad:
+                page.get_by_text("Import JSON Project").click()
+            fc_bad.value.set_files(bad_path)
+            page.wait_for_timeout(300)
+            toast_text = page.locator("[role='status']").inner_text()
+            assert "Import rejected" in toast_text, f"Expected rejection toast, got {toast_text!r}"
+            assert proj_btn.get_attribute("title") == new_proj_title
+
+            proj_btn.click()
+            with page.expect_file_chooser(timeout=5000) as fc_unsup:
+                page.get_by_text("Import JSON Project").click()
+            fc_unsup.value.set_files(unsup_path)
+            page.wait_for_timeout(300)
+            toast_text = page.locator("[role='status']").inner_text()
+            assert "Import rejected" in toast_text, f"Expected rejection toast, got {toast_text!r}"
+            assert proj_btn.get_attribute("title") == new_proj_title
+        finally:
+            os.unlink(bad_path)
+            os.unlink(unsup_path)
+        print("  [PASS] JSON file-chooser import verified (valid import + malformed/unsupported rejected)")
+
+        # 5. Diagram Duplication & Discovery Notebook Active-Diagram vs Entire-Project filters
+        diag_btn = page.locator("header button[title^='Diagram:']").first
+        diag_btn.click()
+        page.get_by_text("Duplicate Diagram (+ Subprocesses)").click()
+        page.wait_for_timeout(300)
+        dup_title = diag_btn.get_attribute("title") or ""
+        assert "(Future State) (Future State)" not in dup_title, (
+            f"Repeated (Future State) suffix detected: {dup_title!r}"
+        )
+
+        page.locator("header button[title^='Discovery Notebook']").click()
+        page.wait_for_timeout(200)
+        scope_group = page.get_by_role("group", name="Discovery Notebook Scope")
+        assert scope_group.is_visible(), "Discovery Notebook Scope toggle not visible"
+        scope_group.get_by_text("Entire Project").click()
+        page.wait_for_timeout(150)
+        scope_group.get_by_text("Active Diagram").click()
+        page.wait_for_timeout(150)
+        page.locator("header button[title^='Discovery Notebook']").click()
+        print(f"  [PASS] Diagram duplication & Notebook scope filters verified ({dup_title})")
+
+        # 6. Click-to-add unoccupied positioning (should not overlap or enter container)
         before_count = page.locator(".react-flow__node").count()
         container_text_before = (
             page.locator(".react-flow__node-container").first.inner_text()
@@ -135,13 +265,11 @@ def run_tests(base_url: str) -> None:
         )
         print("  [PASS] Click-to-add placed element outside containers in unoccupied space")
 
-        # 4. Container selection & resizing
+        # 7. Container selection & resizing
         container_node = page.locator(".react-flow__node-container").first
-        header_bar = container_node.locator("div").nth(1)
         box_before = container_node.bounding_box()
         assert box_before is not None
 
-        # Click container title text in header bar
         container_node.get_by_text("HubSpot CRM Portal").click()
         page.wait_for_timeout(250)
         resizer_handles = container_node.locator(".react-flow__resize-control.handle")
@@ -176,7 +304,7 @@ def run_tests(base_url: str) -> None:
             f"  [PASS] Container selected via header and resized ({round(box_before['width'])}px -> {round(box_after['width'])}px)"
         )
 
-        # 5. Auto-Layout H & V
+        # 8. Auto-Layout V and H
         page.get_by_title("Automatic Vertical Layout (Top-to-Bottom)").click()
         page.wait_for_timeout(300)
         page.get_by_title("Automatic Horizontal Layout (Left-to-Right)").click()
@@ -184,7 +312,7 @@ def run_tests(base_url: str) -> None:
         assert page.locator(".react-flow__edge").count() == edge_count
         print("  [PASS] Auto-Layout V and H ran cleanly")
 
-        # 6. Presentation Mode auto-fit & non-wrapping bar
+        # 9. Presentation Mode auto-fit & non-wrapping bar
         page.get_by_title(
             "Presentation Mode (hide editing panels for screen sharing)"
         ).click()
@@ -210,7 +338,7 @@ def run_tests(base_url: str) -> None:
         assert page.locator("header").count() == 1, "Header should return after Esc"
         print(f"  [PASS] Presentation Mode auto-fit & single-line bar (h={pres_check['barHeight']}px)")
 
-        # 7. MiniMap visibility in dark and light themes
+        # 10. MiniMap visibility in dark and light themes
         for mode in ["dark", "light"]:
             mm_nodes = page.locator(".react-flow__minimap-node").count()
             assert mm_nodes >= 5, f"Expected visible minimap nodes in {mode} mode, got {mm_nodes}"

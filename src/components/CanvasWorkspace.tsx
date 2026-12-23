@@ -43,6 +43,7 @@ import { ContainerNode } from './nodes/ContainerNode';
 import { SemanticEdge } from './edges/SemanticEdge';
 import { IconRenderer } from './IconRenderer';
 import { findUnoccupiedPosition } from '../utils/positioning';
+import { computeSkipEdgeDetours } from '../utils/layout';
 
 const NODE_TYPES = {
   semantic: SemanticNode,
@@ -289,6 +290,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         .map((n) => n.id)
     );
 
+    const skipDetours = computeSkipEdgeDetours(diagram.nodes, diagram.edges);
+
     return diagram.edges.map((be) => {
       const relMeta = RELATIONSHIP_META[be.semantics.relationshipType];
       const color =
@@ -324,7 +327,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
                 height: 16,
               }
             : undefined,
-        data: { blueprintEdge: be },
+        data: { blueprintEdge: be, skipDetourY: skipDetours[be.id] },
       };
     });
   }, [diagram.edges, diagram.nodes, selectedEdgeId]);

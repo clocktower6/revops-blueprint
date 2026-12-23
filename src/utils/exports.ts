@@ -1,4 +1,4 @@
-import { toPng } from 'html-to-image';
+import { toJpeg, toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { getViewportForBounds, Node as RFNode } from '@xyflow/react';
 import {
@@ -92,23 +92,51 @@ export function computeAccurateDiagramBounds(
     maxY = Math.max(maxY, absY + h);
   }
 
-  // Account for any perimeter edge paths / curves extending slightly outside node bounding boxes
-  const edgeSvg = document.querySelector(
-    '.react-flow__edges'
-  ) as SVGGraphicsElement | null;
-  if (edgeSvg && typeof edgeSvg.getBBox === 'function') {
-    try {
-      const bbox = edgeSvg.getBBox();
-      if (bbox.width > 0 && bbox.height > 0 && Number.isFinite(bbox.x)) {
-        minX = Math.min(minX, bbox.x - 24);
-        minY = Math.min(minY, bbox.y - 24);
-        maxX = Math.max(maxX, bbox.x + bbox.width + 24);
-        maxY = Math.max(maxY, bbox.y + bbox.height + 24);
+  // Account for ALL rendered SVG edge paths / curves extending outside node bounding boxes
+  const edgePaths = document.querySelectorAll('.react-flow__edge-path');
+  edgePaths.forEach((el) => {
+    const pathEl = el as SVGGraphicsElement;
+    if (typeof pathEl.getBBox === 'function') {
+      try {
+        const bbox = pathEl.getBBox();
+        if (
+          (bbox.width > 0 || bbox.height > 0) &&
+          Number.isFinite(bbox.x) &&
+          Number.isFinite(bbox.y)
+        ) {
+          minX = Math.min(minX, bbox.x - 36);
+          minY = Math.min(minY, bbox.y - 36);
+          maxX = Math.max(maxX, bbox.x + bbox.width + 36);
+          maxY = Math.max(maxY, bbox.y + bbox.height + 36);
+        }
+      } catch {
+        // getBBox can throw if SVG path is hidden or empty
       }
-    } catch {
-      // getBBox can throw if SVG has no visible paths
     }
-  }
+  });
+
+  // Also account for HTML edge labels rendered in .react-flow__edgelabel-renderer
+  const edgeLabelEls = document.querySelectorAll('.react-flow__edgelabel-renderer > div');
+  edgeLabelEls.forEach((el) => {
+    const htmlEl = el as HTMLElement;
+    const transform = htmlEl.style.transform || '';
+    const matches = Array.from(
+      transform.matchAll(/translate\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px\s*\)/g)
+    );
+    const last = matches[matches.length - 1];
+    if (last) {
+      const cx = parseFloat(last[1]);
+      const cy = parseFloat(last[2]);
+      if (Number.isFinite(cx) && Number.isFinite(cy)) {
+        const halfW = Math.max(48, (htmlEl.offsetWidth || 120) / 2);
+        const halfH = Math.max(16, (htmlEl.offsetHeight || 28) / 2);
+        minX = Math.min(minX, cx - halfW - 16);
+        minY = Math.min(minY, cy - halfH - 16);
+        maxX = Math.max(maxX, cx + halfW + 16);
+        maxY = Math.max(maxY, cy + halfH + 16);
+      }
+    }
+  });
 
   if (!Number.isFinite(minX)) {
     return { x: 0, y: 0, width: 800, height: 500 };
@@ -123,26 +151,36 @@ export function computeAccurateDiagramBounds(
 }
 
 /**
- * Captures the complete diagram (not merely the visible viewport) as a clean PNG data URL,
+ * Captures the complete diagram (not merely the visible viewport) as a clean PNG or JPEG data URL,
  * excluding handles, resizers, selection outlines, and editing UI.
  */
-export async function renderCompleteDiagramPng(
+async function renderCompleteDiagramImage(
   diagram: Diagram,
   captureTheme: 'dark' | 'light',
-  measuredNodes?: RFNode[]
+  measuredNodes?: RFNode[],
+  options?: {
+    format?: 'png' | 'jpeg';
+    quality?: number;
+    maxDim?: number;
+    pixelRatio?: number;
+  }
 ): Promise<{ dataUrl: string; width: number; height: number }> {
   const viewportEl = document.querySelector('.react-flow__viewport') as HTMLElement | null;
   if (!viewportEl) {
     throw new Error('Diagram canvas is not mounted.');
   }
 
+  const format = options?.format || 'png';
+  const quality = options?.quality ?? 0.9;
+  const maxDim = options?.maxDim ?? 3200;
+  const pixelRatio = options?.pixelRatio ?? 2;
+
   const bounds = computeAccurateDiagramBounds(diagram, measuredNodes);
-  const pad = 64;
+  const pad = 80;
   const contentW = Math.ceil(bounds.width + pad * 2);
   const contentH = Math.ceil(bounds.height + pad * 2);
 
   // Cap max canvas dimensions while preserving exact aspect ratio (no excess blank space)
-  const maxDim = 3600;
   const scaleClamp = Math.min(1, maxDim / Math.max(contentW, contentH));
   const imageWidth = Math.max(640, Math.round(contentW * scaleClamp));
   const imageHeight = Math.max(400, Math.round(contentH * scaleClamp));
@@ -175,17 +213,19 @@ export async function renderCompleteDiagramPng(
     // Allow browser to apply style recalculation before capture
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-    const dataUrl = await toPng(viewportEl, {
+    const captureOpts = {
       backgroundColor: captureTheme === 'dark' ? '#111317' : '#FFFFFF',
       width: imageWidth,
       height: imageHeight,
-      pixelRatio: 2,
+      pixelRatio,
+      quality,
+      skipFonts: true,
       style: {
         width: `${imageWidth}px`,
         height: `${imageHeight}px`,
         transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.zoom})`,
       },
-      filter: (domNode) => {
+      filter: (domNode: HTMLElement) => {
         if (domNode instanceof HTMLElement) {
           if (domNode.classList.contains('blueprint-no-export')) return false;
           if (domNode.classList.contains('react-flow__handle')) return false;
@@ -193,7 +233,13 @@ export async function renderCompleteDiagramPng(
         }
         return true;
       },
-    });
+    };
+
+    const dataUrl =
+      format === 'jpeg'
+        ? await toJpeg(viewportEl, captureOpts)
+        : await toPng(viewportEl, captureOpts);
+
     return { dataUrl, width: imageWidth, height: imageHeight };
   } finally {
     if (temporarilySwitchedToLight) {
@@ -201,6 +247,18 @@ export async function renderCompleteDiagramPng(
     }
     document.body.classList.remove('blueprint-exporting');
   }
+}
+
+export async function renderCompleteDiagramPng(
+  diagram: Diagram,
+  captureTheme: 'dark' | 'light',
+  measuredNodes?: RFNode[]
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  return renderCompleteDiagramImage(diagram, captureTheme, measuredNodes, {
+    format: 'png',
+    maxDim: 3200,
+    pixelRatio: 2,
+  });
 }
 
 export async function exportDiagramAsPng(
@@ -220,16 +278,25 @@ export async function exportDiagramAsPdf(
   diagram: Diagram,
   measuredNodes?: RFNode[]
 ): Promise<void> {
-  const { dataUrl, width, height } = await renderCompleteDiagramPng(
+  // Capture high-clarity print-ready JPEG (~220+ DPI on US Letter landscape)
+  // to keep PDF file sizes crisp and compact (well under 5 MB).
+  const { dataUrl, width, height } = await renderCompleteDiagramImage(
     diagram,
     'light',
-    measuredNodes
+    measuredNodes,
+    {
+      format: 'jpeg',
+      quality: 0.9,
+      maxDim: 2200,
+      pixelRatio: 1.5,
+    }
   );
 
   const pdf = new jsPDF({
     orientation: 'landscape',
     unit: 'pt',
     format: 'letter',
+    compress: true,
   });
 
   const pageW = pdf.internal.pageSize.getWidth();
@@ -269,7 +336,7 @@ export async function exportDiagramAsPdf(
   const drawX = margin + (availW - drawW) / 2;
   const drawY = 54 + (availH - drawH) / 2;
 
-  pdf.addImage(dataUrl, 'PNG', drawX, drawY, drawW, drawH);
+  pdf.addImage(dataUrl, 'JPEG', drawX, drawY, drawW, drawH, undefined, 'MEDIUM');
 
   // Page 2: Architecture Inventory Summary
   pdf.addPage('letter', 'landscape');
@@ -357,7 +424,7 @@ export function exportProjectAsJson(project: Project): void {
   triggerDownload(blob, `${slugify(project.name)}.revops.json`);
 }
 
-export function exportInventoryAsMarkdown(project: Project, diagram: Diagram): void {
+export function buildInventoryMarkdown(project: Project, diagram: Diagram): string {
   const nodeMap = new Map(diagram.nodes.map((n) => [n.id, n]));
   const lines: string[] = [
     `# ${project.name} — ${diagram.name}`,
@@ -416,19 +483,29 @@ export function exportInventoryAsMarkdown(project: Project, diagram: Diagram): v
       resolved: q.resolved,
     }))
   );
-  if (nodeQuestions.length > 0 || project.discoveryNotebook.length > 0) {
+  const relevantNotebookEntries = project.discoveryNotebook.filter(
+    (entry) => !entry.linkedDiagramId || entry.linkedDiagramId === diagram.id
+  );
+
+  if (nodeQuestions.length > 0 || relevantNotebookEntries.length > 0) {
     lines.push('', '## Discovery Notes & Open Questions', '');
     for (const q of nodeQuestions) {
       lines.push(`- [${q.resolved ? 'x' : ' '}] **${q.node}:** ${q.question}`);
     }
-    for (const entry of project.discoveryNotebook) {
+    for (const entry of relevantNotebookEntries) {
+      const scopeTag = entry.linkedDiagramId ? '' : ' (Project-level)';
       lines.push(
-        `- **[${entry.type.toUpperCase()}] ${entry.title}:** ${entry.content.replace(/\n/g, ' ')}`
+        `- **[${entry.type.toUpperCase()}]${scopeTag} ${entry.title}:** ${entry.content.replace(/\n/g, ' ')}`
       );
     }
   }
 
-  const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+  return lines.join('\n');
+}
+
+export function exportInventoryAsMarkdown(project: Project, diagram: Diagram): void {
+  const md = buildInventoryMarkdown(project, diagram);
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
   triggerDownload(blob, `${slugify(project.name)}-${slugify(diagram.name)}-inventory.md`);
 }
 
@@ -437,7 +514,7 @@ function csvEscape(value: string): string {
   return `"${safe}"`;
 }
 
-export function exportInventoryAsCsv(project: Project, diagram: Diagram): void {
+export function buildInventoryCsv(project: Project, diagram: Diagram): string {
   const nodeMap = new Map(diagram.nodes.map((n) => [n.id, n]));
   const rows: string[] = [
     [
@@ -508,6 +585,61 @@ export function exportInventoryAsCsv(project: Project, diagram: Diagram): void {
     );
   }
 
-  const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+  for (const node of diagram.nodes) {
+    for (const q of node.semantics.openQuestions) {
+      rows.push(
+        [
+          'OpenQuestion',
+          q.id,
+          q.question,
+          'Node Open Question',
+          node.semantics.name,
+          '',
+          node.semantics.associatedSystem,
+          q.resolved ? 'Resolved' : 'Open',
+          node.semantics.owner,
+          node.semantics.priority,
+          '',
+          '',
+        ]
+          .map(csvEscape)
+          .join(',')
+      );
+    }
+  }
+
+  const relevantNotebookEntries = project.discoveryNotebook.filter(
+    (entry) => !entry.linkedDiagramId || entry.linkedDiagramId === diagram.id
+  );
+  for (const entry of relevantNotebookEntries) {
+    const linkedNodeName = entry.linkedNodeId
+      ? nodeMap.get(entry.linkedNodeId)?.semantics.name || ''
+      : '';
+    rows.push(
+      [
+        'DiscoveryNote',
+        entry.id,
+        entry.title,
+        entry.type,
+        linkedNodeName || (entry.linkedDiagramId ? diagram.name : 'Project-level'),
+        '',
+        '',
+        entry.type === 'question' ? (entry.resolved ? 'Resolved' : 'Open') : '',
+        '',
+        '',
+        entry.content,
+        '',
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+  }
+
+  return rows.join('\n');
+}
+
+export function exportInventoryAsCsv(project: Project, diagram: Diagram): void {
+  const csv = buildInventoryCsv(project, diagram);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   triggerDownload(blob, `${slugify(project.name)}-${slugify(diagram.name)}-inventory.csv`);
 }

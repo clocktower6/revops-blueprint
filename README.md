@@ -37,6 +37,12 @@ npm test
 
 # Production build
 npm run build
+
+# Real-browser Playwright mount, layout, import, and export regression suite
+# Prerequisites (once per machine/environment):
+#   python3 -m pip install playwright
+#   python3 -m playwright install chromium
+npm run test:browser
 ```
 
 ## Implemented V1 Functionality

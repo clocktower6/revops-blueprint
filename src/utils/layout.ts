@@ -243,3 +243,85 @@ export function orientEdgesForLayout(
     };
   });
 }
+
+/**
+ * Detects horizontal edges whose direct corridor between source and target
+ * intersects one or more intermediate cards (common for skip-edges in LR auto-layout).
+ * Returns a map of edgeId -> downward detour offset (px) that routes cleanly below
+ * the blocking intermediate cards without crossing container headers.
+ */
+export function computeSkipEdgeDetours(
+  nodes: BlueprintNode[],
+  edges: BlueprintEdge[]
+): Record<string, number> {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const collapsedContainers = new Set(
+    nodes.filter((n) => n.isContainer && n.visual.collapsed).map((n) => n.id)
+  );
+
+  interface Box {
+    id: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    cx: number;
+    cy: number;
+  }
+
+  const boxes = new Map<string, Box>();
+  for (const n of nodes) {
+    if (n.isContainer) continue;
+    if (n.containerId && collapsedContainers.has(n.containerId)) continue;
+    const parent = n.containerId ? nodeMap.get(n.containerId) : undefined;
+    const x = (parent ? parent.visual.position.x : 0) + n.visual.position.x;
+    const y = (parent ? parent.visual.position.y : 0) + n.visual.position.y;
+    const width = n.visual.width || DEFAULT_NODE_W;
+    const height = n.visual.expanded ? EXPANDED_NODE_H : DEFAULT_NODE_H;
+    boxes.set(n.id, { id: n.id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 });
+  }
+
+  const allBoxes = Array.from(boxes.values());
+  const detours: Record<string, number> = {};
+  let laneIndex = 0;
+
+  for (const edge of edges) {
+    const src = boxes.get(edge.source);
+    const tgt = boxes.get(edge.target);
+    if (!src || !tgt) continue;
+
+    const dx = tgt.cx - src.cx;
+    const dy = tgt.cy - src.cy;
+    // Only apply to predominantly horizontal spans wide enough to skip a rank
+    if (Math.abs(dx) < 280 || Math.abs(dy) > 110) continue;
+
+    const leftX = Math.min(src.cx, tgt.cx) + 40;
+    const rightX = Math.max(src.cx, tgt.cx) - 40;
+    const bandTop = Math.min(src.cy, tgt.cy) - 44;
+    const bandBottom = Math.max(src.cy, tgt.cy) + 44;
+
+    let maxBlockingBottom = -Infinity;
+    let blocked = false;
+
+    for (const mid of allBoxes) {
+      if (mid.id === src.id || mid.id === tgt.id) continue;
+      const midRight = mid.x + mid.width;
+      const midBottom = mid.y + mid.height;
+      const horizOverlap = midRight > leftX && mid.x < rightX;
+      const vertOverlap = midBottom > bandTop && mid.y < bandBottom;
+      if (horizOverlap && vertOverlap) {
+        blocked = true;
+        maxBlockingBottom = Math.max(maxBlockingBottom, midBottom);
+      }
+    }
+
+    if (blocked) {
+      const baseRefY = Math.max(src.cy, tgt.cy);
+      const rawOffset = Math.round(maxBlockingBottom - baseRefY + 34 + (laneIndex % 3) * 26);
+      detours[edge.id] = Math.max(56, Math.min(200, rawOffset));
+      laneIndex += 1;
+    }
+  }
+
+  return detours;
+}
