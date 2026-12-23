@@ -69,6 +69,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   const rightPanelOpen = useBlueprintStore((s) => s.rightPanelOpen);
   const toggleRightPanel = useBlueprintStore((s) => s.toggleRightPanel);
   const notebookOpen = useBlueprintStore((s) => s.notebookOpen);
+  const notebookScope = useBlueprintStore((s) => s.notebookScope);
   const toggleNotebook = useBlueprintStore((s) => s.toggleNotebook);
   const snapToGrid = useBlueprintStore((s) => s.snapToGrid);
   const toggleSnapToGrid = useBlueprintStore((s) => s.toggleSnapToGrid);
@@ -100,7 +101,17 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const unresolvedCount =
+  const activeDiagramUnresolvedCount =
+    activeDiagram.nodes.reduce(
+      (ns, n) => ns + n.semantics.openQuestions.filter((q) => !q.resolved).length,
+      0
+    ) +
+    activeProject.discoveryNotebook.filter(
+      (e) =>
+        e.type === 'question' && !e.resolved && e.linkedDiagramId === activeDiagram.id
+    ).length;
+
+  const projectUnresolvedCount =
     Object.values(activeProject.diagrams).reduce(
       (sum, d) =>
         sum +
@@ -112,6 +123,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
     ) +
     activeProject.discoveryNotebook.filter((e) => e.type === 'question' && !e.resolved)
       .length;
+
+  const unresolvedCount =
+    notebookScope === 'active_diagram'
+      ? activeDiagramUnresolvedCount
+      : projectUnresolvedCount;
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -171,10 +187,12 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 dark:border-[#262B35] bg-white dark:bg-[#15181E] px-3 select-none">
       <input
+        id="revops-import-json-input"
+        data-testid="import-json-input"
         ref={fileInputRef}
         type="file"
         accept=".json,application/json"
-        className="hidden"
+        className="sr-only"
         onChange={handleImportFile}
       />
 
@@ -279,8 +297,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setProjectMenuOpen(false);
                       fileInputRef.current?.click();
+                      setProjectMenuOpen(false);
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#22262F]"
                   >
@@ -540,7 +558,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         <button
           type="button"
           onClick={toggleNotebook}
-          title="Discovery Notebook & Aggregated Open Questions"
+          title={`Discovery Notebook — ${activeDiagramUnresolvedCount} unresolved in active diagram (${projectUnresolvedCount} across project)`}
           className={`relative flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium border transition-colors ${
             notebookOpen
               ? 'border-[#F97316] bg-[#F97316]/15 text-[#F97316]'

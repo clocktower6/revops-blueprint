@@ -74,6 +74,7 @@ interface BlueprintStoreState {
   leftPanelOpen: boolean;
   rightPanelOpen: boolean;
   notebookOpen: boolean;
+  notebookScope: 'active_diagram' | 'entire_project';
   presentationMode: boolean;
   snapToGrid: boolean;
   quickSearchOpen: boolean;
@@ -103,6 +104,7 @@ interface BlueprintStoreState {
   toggleRightPanel: () => void;
   toggleNotebook: () => void;
   setNotebookOpen: (open: boolean) => void;
+  setNotebookScope: (scope: 'active_diagram' | 'entire_project') => void;
   togglePresentationMode: () => void;
   setPresentationMode: (on: boolean) => void;
   toggleSnapToGrid: () => void;
@@ -313,6 +315,7 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
   leftPanelOpen: true,
   rightPanelOpen: true,
   notebookOpen: false,
+  notebookScope: 'active_diagram',
   presentationMode: false,
   snapToGrid: true,
   quickSearchOpen: false,
@@ -356,6 +359,7 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
   toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
   toggleNotebook: () => set((s) => ({ notebookOpen: !s.notebookOpen })),
   setNotebookOpen: (open) => set({ notebookOpen: open }),
+  setNotebookScope: (scope) => set({ notebookScope: scope }),
   togglePresentationMode: () =>
     set((s) => ({
       presentationMode: !s.presentationMode,
@@ -592,10 +596,31 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
   },
 
   importProjectAction: (project) => {
-    const existing = get().projects[project.id];
-    const imported: Project = existing
-      ? { ...deepClone(project), id: createId('proj'), name: `${project.name} (Imported)` }
-      : deepClone(project);
+    const existingProjects = get().projects;
+    const hasIdCollision = Boolean(existingProjects[project.id]);
+    const existingNames = new Set(
+      Object.values(existingProjects).map((p) => p.name.trim().toLowerCase())
+    );
+    const hasNameCollision = existingNames.has(project.name.trim().toLowerCase());
+
+    const buildImportedName = (rawName: string): string => {
+      if (!hasIdCollision && !hasNameCollision) return rawName;
+      const base =
+        rawName.replace(/\s*\(Imported(?:\s+\d+)?\)\s*$/i, '').trim() || rawName.trim();
+      const first = `${base} (Imported)`;
+      if (!existingNames.has(first.toLowerCase())) return first;
+      let idx = 2;
+      while (existingNames.has(`${base} (Imported ${idx})`.toLowerCase())) {
+        idx += 1;
+      }
+      return `${base} (Imported ${idx})`;
+    };
+
+    const imported: Project = {
+      ...deepClone(project),
+      id: hasIdCollision ? createId('proj') : project.id,
+      name: buildImportedName(project.name),
+    };
 
     set((state) => {
       const projects = { ...state.projects, [imported.id]: imported };

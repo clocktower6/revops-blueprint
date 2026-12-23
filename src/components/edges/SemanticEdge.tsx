@@ -12,7 +12,10 @@ import { BlueprintEdge } from '../../types/schema';
 import { RELATIONSHIP_META } from '../../catalog/elements';
 import { useBlueprintStore } from '../../store/useBlueprintStore';
 
-export type SemanticFlowEdge = Edge<{ blueprintEdge: BlueprintEdge }, 'semantic'>;
+export type SemanticFlowEdge = Edge<
+  { blueprintEdge: BlueprintEdge; skipDetourY?: number },
+  'semantic'
+>;
 
 export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
   id,
@@ -28,6 +31,7 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
   markerStart,
 }) => {
   const edge = data?.blueprintEdge;
+  const skipDetourY = data?.skipDetourY;
   const updateEdgeSemantics = useBlueprintStore((s) => s.updateEdgeSemantics);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(edge?.semantics.label || '');
@@ -57,7 +61,31 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
   let labelX = 0;
   let labelY = 0;
 
-  if (pathStyle === 'bezier') {
+  if (skipDetourY && skipDetourY > 0 && Math.abs(targetX - sourceX) > 120) {
+    const dir = targetX >= sourceX ? 1 : -1;
+    const stub = 22 * dir;
+    const r = 12;
+    const x1 = sourceX + stub;
+    const x2 = targetX - stub;
+    const detourY = Math.max(sourceY, targetY) + skipDetourY;
+    const dy1 = Math.max(r, detourY - sourceY);
+    const dy2 = Math.max(r, detourY - targetY);
+
+    edgePath = [
+      `M ${sourceX} ${sourceY}`,
+      `L ${x1 - r * dir} ${sourceY}`,
+      `Q ${x1} ${sourceY} ${x1} ${sourceY + Math.min(r, dy1)}`,
+      `L ${x1} ${detourY - r}`,
+      `Q ${x1} ${detourY} ${x1 + r * dir} ${detourY}`,
+      `L ${x2 - r * dir} ${detourY}`,
+      `Q ${x2} ${detourY} ${x2} ${detourY - r}`,
+      `L ${x2} ${targetY + Math.min(r, dy2)}`,
+      `Q ${x2} ${targetY} ${x2 + r * dir} ${targetY}`,
+      `L ${targetX} ${targetY}`,
+    ].join(' ');
+    labelX = (x1 + x2) / 2;
+    labelY = detourY;
+  } else if (pathStyle === 'bezier') {
     [edgePath, labelX, labelY] = getBezierPath({
       sourceX,
       sourceY,

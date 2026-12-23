@@ -138,23 +138,48 @@ export function cloneDiagramTree(
         : undefined;
     }
 
+    const targetStateTag: Diagram['stateTag'] =
+      isRoot && options?.newStateTag
+        ? options.newStateTag
+        : isRoot && !options?.attachToParent
+        ? src.stateTag === 'current_state'
+          ? 'future_state'
+          : src.stateTag
+        : options?.newStateTag || src.stateTag;
+
+    const existingNames = new Set(
+      Object.values(project.diagrams).map((d) => d.name.trim().toLowerCase())
+    );
+
+    const buildUniqueDuplicateName = (
+      baseName: string,
+      stateTag: Diagram['stateTag']
+    ): string => {
+      const stripped = baseName
+        .replace(/\s*\((?:Future State|Copy)(?:\s+\d+)?\)\s*$/i, '')
+        .trim() || baseName.trim();
+      const suffix = stateTag === 'future_state' ? 'Future State' : 'Copy';
+      const firstCandidate = `${stripped} (${suffix})`;
+      if (!existingNames.has(firstCandidate.toLowerCase())) {
+        return firstCandidate;
+      }
+      let idx = 2;
+      while (existingNames.has(`${stripped} (${suffix} ${idx})`.toLowerCase())) {
+        idx += 1;
+      }
+      return `${stripped} (${suffix} ${idx})`;
+    };
+
     const cloned: Diagram = {
       id: newDiagId,
       name:
         isRoot && options?.newRootName
           ? options.newRootName
           : isRoot && !options?.attachToParent
-          ? `${src.name} (Future State)`
+          ? buildUniqueDuplicateName(src.name, targetStateTag)
           : src.name,
       description: src.description,
-      stateTag:
-        isRoot && options?.newStateTag
-          ? options.newStateTag
-          : isRoot && !options?.attachToParent
-          ? src.stateTag === 'current_state'
-            ? 'future_state'
-            : src.stateTag
-          : options?.newStateTag || src.stateTag,
+      stateTag: targetStateTag,
       parentDiagramId,
       parentNodeId,
       nodes: clonedNodes,
@@ -168,18 +193,24 @@ export function cloneDiagramTree(
     clonedDiagramOrder.push(newDiagId);
   }
 
-  // 3. Clone and remap applicable Discovery Notebook entries
+  // 3. Clone and remap ONLY diagram/node-specific requirements and open questions.
+  // Unlinked project-level notes and general session notes/decisions are never duplicated.
   const clonedNotebookEntries: DiscoveryEntry[] = [];
   if (options?.includeNotebookEntries !== false) {
     for (const entry of project.discoveryNotebook) {
-      if (entry.linkedDiagramId && diagramIdMap.has(entry.linkedDiagramId)) {
+      if (
+        entry.linkedDiagramId &&
+        diagramIdMap.has(entry.linkedDiagramId) &&
+        (entry.type === 'requirement' || entry.type === 'question')
+      ) {
+        const remappedNodeId = entry.linkedNodeId
+          ? nodeIdMap.get(entry.linkedNodeId)
+          : undefined;
         clonedNotebookEntries.push({
           ...deepClone(entry),
           id: createId('dn'),
           linkedDiagramId: diagramIdMap.get(entry.linkedDiagramId),
-          linkedNodeId: entry.linkedNodeId
-            ? nodeIdMap.get(entry.linkedNodeId)
-            : undefined,
+          linkedNodeId: remappedNodeId,
           createdAt: now,
           updatedAt: now,
         });
