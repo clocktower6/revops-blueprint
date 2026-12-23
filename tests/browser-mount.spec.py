@@ -446,6 +446,103 @@ def run_tests(base_url: str) -> None:
         )
         print("  [PASS] Edge selection, endpoint reconnect cancel, Delete key, and Undo verified")
 
+        # 14. Inline multiline description editing (Escape cancel, Ctrl+Enter save, Inspector sync, Undo/Redo)
+        target_card = page.locator(".react-flow__node-semantic").first
+        target_card.dblclick()
+        page.wait_for_timeout(200)
+        desc_display = target_card.locator("[data-inline-description]")
+        assert desc_display.is_visible(), "Inline description block not visible on expanded card"
+        orig_desc_text = desc_display.inner_text()
+
+        # Click to edit, type draft, press Escape -> cancels without saving
+        desc_display.click()
+        page.wait_for_timeout(150)
+        desc_textarea = target_card.locator("[data-inline-description-input]")
+        assert desc_textarea.is_visible(), "Inline description textarea did not open"
+        desc_textarea.fill("Unsaved draft line 1\nUnsaved draft line 2")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(150)
+        assert desc_display.inner_text() == orig_desc_text, "Escape did not cancel unsaved description"
+
+        # Click to edit, type multiline description, press Ctrl+Enter -> saves & syncs with Inspector
+        desc_display.click()
+        page.wait_for_timeout(150)
+        new_multiline = "UAT Line 1: Lead intake\nUAT Line 2: Score & route"
+        desc_textarea.fill(new_multiline)
+        page.keyboard.press("Control+Enter")
+        page.wait_for_timeout(200)
+        assert desc_display.inner_text() == new_multiline, "Ctrl+Enter did not save multiline description"
+
+        # Verify synchronized immediately in Properties Inspector
+        inspector_desc = page.locator("aside").last.locator("label:has-text('Description') + textarea")
+        assert inspector_desc.input_value() == new_multiline, "Inspector did not sync inline description"
+
+        # Undo & Redo single-step description edit
+        page.locator(".react-flow__pane").click(position={"x": 20, "y": 20})
+        page.wait_for_timeout(150)
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(200)
+        assert desc_display.inner_text() == orig_desc_text, "Undo did not restore original description"
+        page.keyboard.press("Control+Shift+z")
+        page.wait_for_timeout(200)
+        assert desc_display.inner_text() == new_multiline, "Redo did not reapply description"
+        print("  [PASS] Inline multiline description editing, Escape cancel, Inspector sync, and Undo/Redo verified")
+
+        # 15. Preserved connection colors when selected (light & dark themes)
+        # Pick an edge whose effective color is NOT orange (#F97316), e.g., blue data_flow ("UTM + Form")
+        non_orange_label = page.locator("[data-edge-label]").filter(has_text="UTM + Form").first
+        non_orange_id = non_orange_label.get_attribute("data-edge-label")
+        expected_color = non_orange_label.get_attribute("data-edge-color")
+        assert expected_color and expected_color.lower() != "#f97316", (
+            f"Expected non-orange edge color, got {expected_color}"
+        )
+
+        for mode in ["light", "dark"]:
+            non_orange_label.click()
+            page.wait_for_timeout(200)
+            color_check = page.evaluate(
+                """(eid) => {
+                const glow = document.querySelector(`[data-edge-glow="${eid}"]`);
+                const edgeGroup = document.querySelector('.react-flow__edge.selected');
+                const path = edgeGroup?.querySelector('.react-flow__edge-path');
+                const updater = edgeGroup?.querySelector('.react-flow__edgeupdater');
+                return {
+                  glowStroke: glow?.getAttribute('stroke') || '',
+                  pathStroke: path ? getComputedStyle(path).stroke : '',
+                  updaterStroke: updater ? getComputedStyle(updater).stroke : '',
+                };
+              }""",
+                non_orange_id,
+            )
+            assert color_check["glowStroke"].lower() == expected_color.lower(), (
+                f"Glow color did not match edge color in {mode} mode: {color_check} vs {expected_color}"
+            )
+            assert "249, 115, 22" not in color_check["pathStroke"], (
+                f"Selected edge stroke was overridden to orange in {mode} mode: {color_check}"
+            )
+            assert color_check["updaterStroke"] == color_check["pathStroke"], (
+                f"Endpoint handle stroke did not match edge color in {mode} mode: {color_check}"
+            )
+            if mode == "light":
+                page.get_by_title("Switch to Dark Mode").click()
+                page.wait_for_timeout(200)
+        print(f"  [PASS] Selected connection preserves color ({expected_color}) on stroke, glow & handles in light & dark themes")
+
+        # 16. Canvas cursor behavior (grab on empty canvas, pointer on edges, text on description, crosshair on handles)
+        cursors = page.evaluate(
+            """() => ({
+            pane: getComputedStyle(document.querySelector('.react-flow__pane')).cursor,
+            edgeHit: getComputedStyle(document.querySelector('.react-flow__edge-interaction')).cursor,
+            handle: getComputedStyle(document.querySelector('.react-flow__handle')).cursor,
+            desc: getComputedStyle(document.querySelector('[data-inline-description]')).cursor,
+          })"""
+        )
+        assert cursors["pane"] == "grab", f"Expected grab cursor on empty canvas, got {cursors['pane']}"
+        assert cursors["edgeHit"] == "pointer", f"Expected pointer cursor on edge, got {cursors['edgeHit']}"
+        assert cursors["handle"] == "crosshair", f"Expected crosshair cursor on handle, got {cursors['handle']}"
+        assert cursors["desc"] == "text", f"Expected text cursor on inline description, got {cursors['desc']}"
+        print(f"  [PASS] Canvas cursors verified ({cursors})")
+
         browser.close()
 
     assert not page_errors, f"Uncaught page errors: {page_errors}"

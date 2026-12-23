@@ -296,10 +296,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
 
     return diagram.edges.map((be) => {
       const relMeta = RELATIONSHIP_META[be.semantics.relationshipType];
-      const color =
-        selectedEdgeId === be.id
-          ? '#F97316'
-          : be.visual?.color || relMeta.defaultColor;
+      const color = be.visual?.color || relMeta.defaultColor;
       const animated =
         be.visual?.animated !== undefined ? be.visual.animated : relMeta.defaultAnimated;
 
@@ -315,6 +312,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         reconnectable: !presentationMode,
         zIndex: selectedEdgeId === be.id ? 20 : 5,
         hidden: hiddenNodeIds.has(be.source) || hiddenNodeIds.has(be.target),
+        style: { '--edge-color': color } as React.CSSProperties,
         markerEnd: {
           type: MarkerType.ArrowClosed,
           color,
@@ -811,9 +809,22 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       ? diagram.edges.find((e) => e.id === contextMenu.targetId)
       : undefined;
 
+  const selectedEdgeColor = useMemo(() => {
+    if (!selectedEdgeId) return undefined;
+    const edge = diagram.edges.find((e) => e.id === selectedEdgeId);
+    if (!edge) return undefined;
+    const relMeta = RELATIONSHIP_META[edge.semantics.relationshipType];
+    return edge.visual?.color || relMeta.defaultColor;
+  }, [selectedEdgeId, diagram.edges]);
+
   return (
     <div
       ref={wrapperRef}
+      style={
+        selectedEdgeColor
+          ? ({ '--selected-edge-color': selectedEdgeColor } as React.CSSProperties)
+          : undefined
+      }
       className={`relative h-full w-full flex-1 bg-slate-50 dark:bg-[#111317] ${
         isConnecting ? 'blueprint-connecting' : ''
       } ${presentationMode ? 'blueprint-presentation' : ''}`}
@@ -881,8 +892,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         minZoom={0.15}
         maxZoom={2.2}
         multiSelectionKeyCode="Shift"
-        selectionOnDrag={!presentationMode}
-        panOnDrag={presentationMode ? true : [1, 2]}
+        selectionKeyCode="Shift"
+        panOnDrag
         panOnScroll
         deleteKeyCode={null}
         onNodesChange={onNodesChange}
