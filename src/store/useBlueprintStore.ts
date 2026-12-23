@@ -196,6 +196,15 @@ interface BlueprintStoreState {
     historyMode?: boolean | 'coalesce'
   ) => void;
   updateEdgeVisual: (edgeId: string, patch: Partial<EdgeVisualOverrides>) => void;
+  reconnectEdge: (
+    edgeId: string,
+    connection: {
+      source: string;
+      target: string;
+      sourceHandle?: string | null;
+      targetHandle?: string | null;
+    }
+  ) => boolean;
   reverseEdgeDirection: (edgeId: string) => void;
   deleteEdgeById: (edgeId: string) => void;
 
@@ -1895,6 +1904,66 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
         lastSavedAt: pState.lastSavedAt ?? state.lastSavedAt,
       };
     });
+  },
+
+  reconnectEdge: (edgeId, connection) => {
+    const { source, target, sourceHandle, targetHandle } = connection;
+    if (!source || !target || source === target) return false;
+
+    const currentDiag = get().getActiveDiagram();
+    const existing = currentDiag.edges.find((e) => e.id === edgeId);
+    if (!existing) return false;
+
+    const nodeIds = new Set(currentDiag.nodes.map((n) => n.id));
+    if (!nodeIds.has(source) || !nodeIds.has(target)) return false;
+
+    const nextSourceHandle = sourceHandle || undefined;
+    const nextTargetHandle = targetHandle || undefined;
+    if (
+      existing.source === source &&
+      existing.target === target &&
+      existing.sourceHandle === nextSourceHandle &&
+      existing.targetHandle === nextTargetHandle
+    ) {
+      return false;
+    }
+
+    get().pushHistorySnapshot();
+    set((state) => {
+      const proj = state.getActiveProject();
+      const diag = state.getActiveDiagram();
+      const updatedDiag: Diagram = {
+        ...diag,
+        edges: diag.edges.map((e) =>
+          e.id === edgeId
+            ? {
+                ...e,
+                source,
+                target,
+                sourceHandle: nextSourceHandle,
+                targetHandle: nextTargetHandle,
+              }
+            : e
+        ),
+        updatedAt: new Date().toISOString(),
+      };
+      const updatedProj: Project = {
+        ...proj,
+        diagrams: { ...proj.diagrams, [diag.id]: updatedDiag },
+        updatedAt: new Date().toISOString(),
+      };
+      const projects = { ...state.projects, [proj.id]: updatedProj };
+      const pState = persistState(projects, proj.id);
+      return {
+        projects,
+        selectedEdgeId: edgeId,
+        selectedNodeIds: [],
+        persistenceStatus: pState.persistenceStatus,
+        persistenceError: pState.persistenceError,
+        lastSavedAt: pState.lastSavedAt ?? state.lastSavedAt,
+      };
+    });
+    return true;
   },
 
   deleteEdgeById: (edgeId) => {

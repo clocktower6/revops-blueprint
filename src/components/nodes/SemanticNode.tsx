@@ -3,6 +3,7 @@ import { Handle, Node, NodeProps, Position } from '@xyflow/react';
 import {
   ChevronDown,
   ChevronUp,
+  Edit3,
   HelpCircle,
   Layers,
   User as UserIcon,
@@ -17,6 +18,9 @@ import { useBlueprintStore } from '../../store/useBlueprintStore';
 import { IconRenderer } from '../IconRenderer';
 
 export type SemanticFlowNode = Node<{ blueprintNode: BlueprintNode }, 'semantic'>;
+
+const NO_EXPAND_SELECTOR =
+  'input, textarea, select, button, a, [contenteditable="true"], .react-flow__handle, [data-no-expand="true"]';
 
 export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
   id,
@@ -56,6 +60,14 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
     setEditingNodeId(null);
   };
 
+  const handleCardDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isEditing) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(NO_EXPAND_SELECTOR)) return;
+    e.stopPropagation();
+    toggleNodeExpanded(id);
+  };
+
   const catMeta = CATEGORY_META[node.semantics.category] || CATEGORY_META.custom;
   const statusMeta = STATUS_META[node.semantics.status] || STATUS_META.existing;
   const typeLabel = getElementTypeDisplayName(
@@ -70,6 +82,7 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
 
   return (
     <div
+      onDoubleClick={handleCardDoubleClick}
       className={`group relative rounded-lg border transition-shadow select-none bg-white dark:bg-[#1B1F27] ${
         selected
           ? 'border-[#F97316] ring-2 ring-[#F97316]/30 shadow-lg'
@@ -126,6 +139,7 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
                 onBlur={commitRename}
+                onDoubleClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
                   e.stopPropagation();
                   if (e.key === 'Enter') commitRename();
@@ -137,15 +151,29 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
                 className="nodrag w-full rounded border border-[#F97316] bg-slate-50 dark:bg-[#111317] px-1.5 py-0.5 text-xs font-semibold text-slate-900 dark:text-slate-100 outline-none"
               />
             ) : (
-              <div
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setEditingNodeId(id);
-                }}
-                title="Double-click to rename"
-                className="truncate text-[13px] font-semibold leading-tight text-slate-900 dark:text-slate-100"
-              >
-                {node.semantics.name}
+              <div className="flex items-center gap-1 min-w-0">
+                <div
+                  title={node.semantics.name}
+                  className="truncate text-[13px] font-semibold leading-tight text-slate-900 dark:text-slate-100"
+                >
+                  {node.semantics.name}
+                </div>
+                <button
+                  type="button"
+                  data-no-expand="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingNodeId(id);
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  title="Rename element (F2)"
+                  aria-label="Rename element"
+                  className={`nodrag blueprint-no-export flex h-4 w-4 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 dark:hover:bg-[#252A34] hover:text-[#F97316] transition-opacity ${
+                    selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                  }`}
+                >
+                  <Edit3 className="w-2.5 h-2.5" />
+                </button>
               </div>
             )}
 
@@ -164,11 +192,14 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
           {/* Expand / Collapse toggle */}
           <button
             type="button"
+            data-no-expand="true"
             onClick={(e) => {
               e.stopPropagation();
               toggleNodeExpanded(id);
             }}
-            title={isExpanded ? 'Collapse card details' : 'Expand card details'}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={isExpanded ? 'Collapse card details (or double-click card)' : 'Expand card details (or double-click card)'}
+            aria-label={isExpanded ? 'Collapse card details' : 'Expand card details'}
             className="nodrag blueprint-no-export flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 dark:hover:bg-[#252A34] hover:text-slate-700 dark:hover:text-slate-200"
           >
             {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -202,10 +233,12 @@ export const SemanticNode: React.FC<NodeProps<SemanticFlowNode>> = ({
             {hasSubprocess && (
               <button
                 type="button"
+                data-no-expand="true"
                 onClick={(e) => {
                   e.stopPropagation();
                   createOrOpenSubprocess(id);
                 }}
+                onDoubleClick={(e) => e.stopPropagation()}
                 title="Open nested subprocess diagram"
                 className="nodrag inline-flex items-center gap-1 rounded bg-[#F97316]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#F97316] hover:bg-[#F97316]/25 transition-colors"
               >

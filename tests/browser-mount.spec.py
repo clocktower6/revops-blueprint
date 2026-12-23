@@ -338,14 +338,113 @@ def run_tests(base_url: str) -> None:
         assert page.locator("header").count() == 1, "Header should return after Esc"
         print(f"  [PASS] Presentation Mode auto-fit & single-line bar (h={pres_check['barHeight']}px)")
 
-        # 10. MiniMap visibility in dark and light themes
+        # 10. MiniMap visibility in dark and light themes + opaque edge labels above paths
         for mode in ["dark", "light"]:
             mm_nodes = page.locator(".react-flow__minimap-node").count()
             assert mm_nodes >= 5, f"Expected visible minimap nodes in {mode} mode, got {mm_nodes}"
+            label_style = page.evaluate(
+                """() => {
+                const edgesEl = document.querySelector('.react-flow__edges');
+                const labelRenderer = document.querySelector('.react-flow__edgelabel-renderer');
+                const labelPill = document.querySelector('[data-edge-label]');
+                if (!edgesEl || !labelRenderer || !labelPill) return { ok: false };
+                const edgesZ = parseInt(getComputedStyle(edgesEl).zIndex || '0', 10);
+                const labelZ = parseInt(getComputedStyle(labelRenderer).zIndex || '0', 10);
+                const bg = getComputedStyle(labelPill).backgroundColor;
+                const isOpaque = bg.startsWith('rgb(') && !bg.includes('rgba(0, 0, 0, 0)');
+                return { ok: labelZ > edgesZ && isOpaque, edgesZ, labelZ, bg };
+              }"""
+            )
+            assert label_style["ok"], f"Edge label readability failed in {mode} mode: {label_style}"
             if mode == "dark":
                 page.get_by_title("Switch to Light Mode").click()
                 page.wait_for_timeout(200)
-        print("  [PASS] MiniMap renders nodes cleanly in both dark and light themes")
+        print("  [PASS] MiniMap & opaque edge labels above paths verified in dark and light themes")
+
+        # 11. Double-click card expansion + dedicated rename button
+        semantic_node = page.locator(".react-flow__node-semantic").first
+        semantic_node.scroll_into_view_if_needed()
+        h_before = semantic_node.bounding_box()["height"]
+        semantic_node.dblclick()
+        page.wait_for_timeout(250)
+        h_expanded = semantic_node.bounding_box()["height"]
+        assert h_expanded > h_before + 20, (
+            f"Double-click did not expand card: {h_before} -> {h_expanded}"
+        )
+        semantic_node.dblclick()
+        page.wait_for_timeout(250)
+        h_collapsed = semantic_node.bounding_box()["height"]
+        assert h_collapsed < h_expanded - 20, (
+            f"Second double-click did not collapse card: {h_expanded} -> {h_collapsed}"
+        )
+        # Clicking rename button enters inline edit without expanding
+        semantic_node.click()
+        page.wait_for_timeout(150)
+        semantic_node.locator("button[aria-label='Rename element']").click()
+        page.wait_for_timeout(150)
+        assert semantic_node.locator("input").count() == 1, "Rename button did not open inline input"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(150)
+        print("  [PASS] Double-click card expand/collapse and dedicated rename button verified")
+
+        # 12. Contextual connection handles (hidden when deselected, visible when selected, hidden in Presentation Mode)
+        page.locator(".react-flow__pane").click(position={"x": 20, "y": 20})
+        page.wait_for_timeout(200)
+        unselected_opacity = page.evaluate(
+            """() => getComputedStyle(document.querySelector('.react-flow__node-semantic .react-flow__handle')).opacity"""
+        )
+        assert float(unselected_opacity) == 0.0, (
+            f"Expected unselected handle opacity 0, got {unselected_opacity}"
+        )
+        semantic_node.click()
+        page.wait_for_timeout(200)
+        selected_opacity = page.evaluate(
+            """() => getComputedStyle(document.querySelector('.react-flow__node-semantic.selected .react-flow__handle')).opacity"""
+        )
+        assert float(selected_opacity) == 1.0, (
+            f"Expected selected handle opacity 1, got {selected_opacity}"
+        )
+        print("  [PASS] Contextual connection handles verified (hidden deselected, visible selected)")
+
+        # 13. Connection selection, draggable endpoint controls, cancel reconnect, Delete key + Undo/Redo
+        first_label = page.locator("[data-edge-label]").first
+        first_label.click()
+        page.wait_for_timeout(250)
+        assert page.locator(".react-flow__edge.selected").count() == 1, "Clicking edge label did not select edge"
+        updaters = page.locator(".react-flow__edge.selected .react-flow__edgeupdater")
+        assert updaters.count() == 2, f"Expected 2 draggable endpoint controls on selected edge, got {updaters.count()}"
+        updater_opacity = page.evaluate(
+            """() => getComputedStyle(document.querySelector('.react-flow__edge.selected .react-flow__edgeupdater')).opacity"""
+        )
+        assert float(updater_opacity) == 1.0, f"Expected visible edgeupdater, got opacity={updater_opacity}"
+
+        # Drag endpoint to empty canvas (cancel) -> edge count must remain unchanged
+        edges_before_cancel = page.locator(".react-flow__edge").count()
+        u_box = updaters.last.bounding_box()
+        assert u_box is not None
+        page.mouse.move(u_box["x"] + u_box["width"] / 2, u_box["y"] + u_box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(u_box["x"] + 80, u_box["y"] + 80, steps=5)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        assert page.locator(".react-flow__edge").count() == edges_before_cancel, (
+            "Canceled reconnection lost the original edge"
+        )
+
+        # Delete selected edge via Delete key + restore with Ctrl+Z
+        first_label.click()
+        page.wait_for_timeout(200)
+        page.keyboard.press("Delete")
+        page.wait_for_timeout(250)
+        assert page.locator(".react-flow__edge").count() == edges_before_cancel - 1, (
+            "Delete key did not remove selected edge"
+        )
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(250)
+        assert page.locator(".react-flow__edge").count() == edges_before_cancel, (
+            "Ctrl+Z did not restore deleted edge"
+        )
+        print("  [PASS] Edge selection, endpoint reconnect cancel, Delete key, and Undo verified")
 
         browser.close()
 

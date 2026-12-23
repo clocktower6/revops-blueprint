@@ -148,6 +148,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   const pasteClipboard = useBlueprintStore((s) => s.pasteClipboard);
   const addEdgeStore = useBlueprintStore((s) => s.addEdge);
   const updateEdgeSemantics = useBlueprintStore((s) => s.updateEdgeSemantics);
+  const reconnectEdge = useBlueprintStore((s) => s.reconnectEdge);
   const reverseEdgeDirection = useBlueprintStore((s) => s.reverseEdgeDirection);
   const switchDiagram = useBlueprintStore((s) => s.switchDiagram);
   const undo = useBlueprintStore((s) => s.undo);
@@ -162,6 +163,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   const [liveResizeDimensions, setLiveResizeDimensions] = useState<
     Record<string, { width: number; height: number }>
   >({});
+  const [isConnecting, setIsConnecting] = useState(false);
 
   const [quickConnect, setQuickConnect] = useState<QuickConnectMenuState | null>(null);
   const [quickFilter, setQuickFilter] = useState('');
@@ -310,6 +312,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         targetHandle: be.targetHandle,
         selected: selectedEdgeId === be.id,
         animated,
+        reconnectable: !presentationMode,
         zIndex: selectedEdgeId === be.id ? 20 : 5,
         hidden: hiddenNodeIds.has(be.source) || hiddenNodeIds.has(be.target),
         markerEnd: {
@@ -330,7 +333,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         data: { blueprintEdge: be, skipDetourY: skipDetours[be.id] },
       };
     });
-  }, [diagram.edges, diagram.nodes, selectedEdgeId]);
+  }, [diagram.edges, diagram.nodes, selectedEdgeId, presentationMode]);
 
   // Register imperative canvas controls for TopToolbar & ElementLibrary
   useEffect(() => {
@@ -448,9 +451,30 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     [setSelection]
   );
 
-  const onEdgesChange: OnEdgesChange = useCallback(() => {
-    // Edge selection and deletion are managed cleanly via store handlers
-  }, []);
+  const onEdgesChange: OnEdgesChange = useCallback(
+    (changes) => {
+      let nextSelectedEdgeId: string | null | undefined;
+      for (const ch of changes) {
+        if (ch.type === 'select') {
+          if (ch.selected) {
+            nextSelectedEdgeId = ch.id;
+          } else if (
+            nextSelectedEdgeId === undefined &&
+            useBlueprintStore.getState().selectedEdgeId === ch.id
+          ) {
+            nextSelectedEdgeId = null;
+          }
+        }
+      }
+      if (nextSelectedEdgeId !== undefined) {
+        setSelection(
+          nextSelectedEdgeId ? [] : useBlueprintStore.getState().selectedNodeIds,
+          nextSelectedEdgeId
+        );
+      }
+    },
+    [setSelection]
+  );
 
   const handleSelectionChange = useCallback(
     ({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) => {
@@ -539,6 +563,11 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     [diagram.nodes, commitNodeDragStop]
   );
 
+  // Track active connection drag so hovered destination cards temporarily reveal & highlight handles
+  const onConnectStart = useCallback(() => {
+    setIsConnecting(true);
+  }, []);
+
   // Handle manual connections between handles
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -557,6 +586,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   // Dragging a connection handle into empty canvas space opens Quick-Add Element popover
   const onConnectEnd = useCallback(
     (event: MouseEvent | TouchEvent, connectionState: FinalConnectionState) => {
+      setIsConnecting(false);
       if (connectionState.isValid || !connectionState.fromNode) return;
       const point =
         'changedTouches' in event ? event.changedTouches[0] : event;
@@ -574,6 +604,39 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       });
     },
     [rf]
+  );
+
+  // Draggable endpoint reconnection (preserves all edge metadata; canceling restores original)
+  const onReconnectStart = useCallback(() => {
+    setIsConnecting(true);
+  }, []);
+
+  const onReconnect = useCallback(
+    (oldEdge: Edge, newConnection: Connection) => {
+      if (!newConnection.source || !newConnection.target) return;
+      if (newConnection.source === newConnection.target) return;
+      reconnectEdge(oldEdge.id, {
+        source: newConnection.source,
+        target: newConnection.target,
+        sourceHandle: newConnection.sourceHandle,
+        targetHandle: newConnection.targetHandle,
+      });
+    },
+    [reconnectEdge]
+  );
+
+  const onReconnectEnd = useCallback(() => {
+    setIsConnecting(false);
+  }, []);
+
+  const onEdgeClick = useCallback(
+    (_event: React.MouseEvent, edge: Edge) => {
+      setContextMenu(null);
+      setQuickConnect(null);
+      setEditingNodeId(null);
+      setSelection([], edge.id);
+    },
+    [setSelection, setEditingNodeId]
   );
 
   // Handle Drag-and-Drop from Element Library onto canvas (or directly into a container!)
@@ -749,7 +812,12 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       : undefined;
 
   return (
-    <div ref={wrapperRef} className="relative h-full w-full flex-1 bg-slate-50 dark:bg-[#111317]">
+    <div
+      ref={wrapperRef}
+      className={`relative h-full w-full flex-1 bg-slate-50 dark:bg-[#111317] ${
+        isConnecting ? 'blueprint-connecting' : ''
+      } ${presentationMode ? 'blueprint-presentation' : ''}`}
+    >
       {/* Breadcrumb Navigation Bar for Nested Subprocesses */}
       {breadcrumbs.length > 1 && (
         <div className="absolute left-3 top-3 z-20 flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#2C323D] bg-white/95 dark:bg-[#181B20]/95 px-2.5 py-1.5 text-xs shadow-md backdrop-blur">
@@ -804,6 +872,8 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         edgeTypes={EDGE_TYPES}
         colorMode={theme}
         connectionMode={ConnectionMode.Loose}
+        edgesReconnectable={!presentationMode}
+        reconnectRadius={24}
         snapToGrid={snapToGrid}
         snapGrid={SNAP_GRID}
         fitView
@@ -818,8 +888,13 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeDragStop={onNodeDragStop}
+        onEdgeClick={onEdgeClick}
+        onConnectStart={onConnectStart}
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
+        onReconnectStart={onReconnectStart}
+        onReconnect={onReconnect}
+        onReconnectEnd={onReconnectEnd}
         onDragOver={onDragOver}
         onDrop={onDrop}
         onSelectionChange={handleSelectionChange}
