@@ -1,0 +1,167 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BaseEdge,
+  Edge,
+  EdgeLabelRenderer,
+  EdgeProps,
+  getBezierPath,
+  getSmoothStepPath,
+  getStraightPath,
+} from '@xyflow/react';
+import { BlueprintEdge } from '../../types/schema';
+import { RELATIONSHIP_META } from '../../catalog/elements';
+import { useBlueprintStore } from '../../store/useBlueprintStore';
+
+export type SemanticFlowEdge = Edge<{ blueprintEdge: BlueprintEdge }, 'semantic'>;
+
+export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  data,
+  selected,
+  markerEnd,
+  markerStart,
+}) => {
+  const edge = data?.blueprintEdge;
+  const updateEdgeSemantics = useBlueprintStore((s) => s.updateEdgeSemantics);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(edge?.semantics.label || '');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDraft(edge?.semantics.label || '');
+  }, [edge?.semantics.label]);
+
+  useEffect(() => {
+    if (editing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [editing]);
+
+  const relMeta =
+    RELATIONSHIP_META[edge?.semantics.relationshipType || 'process_transition'];
+
+  const pathStyle = edge?.visual?.pathStyle || relMeta.defaultPath;
+  const strokeStyle = edge?.visual?.strokeStyle || relMeta.defaultStroke;
+  const strokeColor = selected
+    ? '#F97316'
+    : edge?.visual?.color || relMeta.defaultColor;
+
+  let edgePath = '';
+  let labelX = 0;
+  let labelY = 0;
+
+  if (pathStyle === 'bezier') {
+    [edgePath, labelX, labelY] = getBezierPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+    });
+  } else if (pathStyle === 'straight') {
+    [edgePath, labelX, labelY] = getStraightPath({
+      sourceX,
+      sourceY,
+      targetX,
+      targetY,
+    });
+  } else {
+    [edgePath, labelX, labelY] = getSmoothStepPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+      borderRadius: 10,
+    });
+  }
+
+  const dashArray =
+    strokeStyle === 'dashed'
+      ? '6 4'
+      : strokeStyle === 'dotted'
+      ? '2 4'
+      : undefined;
+
+  const displayLabel = edge?.semantics.label || '';
+  const cardinality = edge?.semantics.cardinality || '';
+
+  const commitLabel = () => {
+    updateEdgeSemantics(id, { label: draft.trim() }, true);
+    setEditing(false);
+  };
+
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        markerEnd={markerEnd}
+        markerStart={markerStart}
+        style={{
+          stroke: strokeColor,
+          strokeWidth: selected ? 2.5 : 1.85,
+          strokeDasharray: dashArray,
+        }}
+      />
+      <EdgeLabelRenderer>
+        <div
+          style={{
+            position: 'absolute',
+            transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+            pointerEvents: 'all',
+          }}
+          className="nodrag nopan"
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            setEditing(true);
+          }}
+        >
+          {editing ? (
+            <input
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitLabel}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitLabel();
+                if (e.key === 'Escape') {
+                  setDraft(displayLabel);
+                  setEditing(false);
+                }
+              }}
+              placeholder="Connection label..."
+              className="rounded border border-[#F97316] bg-white dark:bg-[#181B20] px-2 py-0.5 text-[11px] font-medium text-slate-900 dark:text-slate-100 shadow-md outline-none min-w-[110px]"
+            />
+          ) : displayLabel || cardinality || selected ? (
+            <div
+              title="Double-click to edit connection label"
+              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium shadow-sm cursor-pointer transition-colors ${
+                selected
+                  ? 'border-[#F97316] bg-orange-50 dark:bg-[#281E17] text-[#F97316]'
+                  : 'border-slate-200 dark:border-[#2F3542] bg-white/95 dark:bg-[#181B20]/95 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-500'
+              }`}
+            >
+              <span>{displayLabel || (selected ? 'Double-click to label' : '')}</span>
+              {cardinality && (
+                <span className="rounded bg-blue-500/15 px-1 text-[9.5px] font-semibold text-blue-600 dark:text-blue-400">
+                  {cardinality}
+                </span>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+};
