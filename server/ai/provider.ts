@@ -5,10 +5,18 @@ export interface AiProviderGenerateInput {
   timeoutMs?: number;
 }
 
+export interface AiProviderUsage {
+  promptTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+}
+
 export interface AiProviderGenerateResult {
   rawText: string;
   model: string;
   provider: string;
+  latencyMs?: number;
+  usage?: AiProviderUsage;
 }
 
 export interface AiProviderAdapter {

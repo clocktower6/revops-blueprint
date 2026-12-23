@@ -32,6 +32,8 @@ export interface AiStatusResponse {
   enabled: boolean;
   configured: boolean;
   requiresAccessToken: boolean;
+  authenticated: boolean;
+  sessionExpiresAt?: number;
   provider: string;
   model: string;
   limits: AiGenerationLimits;

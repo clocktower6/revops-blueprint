@@ -52,18 +52,24 @@ function localAiApiPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url?.split('?')[0];
-        if (url !== '/api/ai/status' && url !== '/api/ai/generate') {
+        if (
+          url !== '/api/ai/status' &&
+          url !== '/api/ai/session' &&
+          url !== '/api/ai/generate'
+        ) {
           next();
           return;
         }
 
         try {
           const env = { ...process.env, ...loadEnv(server.config.mode, process.cwd(), '') };
-          const [{ loadAiServerConfig }, { handleAiStatus, handleAiGenerate }] =
-            await Promise.all([
-              server.ssrLoadModule('/server/ai/config.ts'),
-              server.ssrLoadModule('/server/ai/handlers.ts'),
-            ]);
+          const [
+            { loadAiServerConfig },
+            { handleAiStatus, handleAiSession, handleAiGenerate },
+          ] = await Promise.all([
+            server.ssrLoadModule('/server/ai/config.ts'),
+            server.ssrLoadModule('/server/ai/handlers.ts'),
+          ]);
           const config = loadAiServerConfig(env);
 
           if (url === '/api/ai/status') {
@@ -74,7 +80,7 @@ function localAiApiPlugin(): Plugin {
               });
               return;
             }
-            const result = handleAiStatus(config);
+            const result = handleAiStatus(config, req.headers);
             sendJson(res, result.status, result.body, result.headers);
             return;
           }
@@ -100,7 +106,8 @@ function localAiApiPlugin(): Plugin {
             }
           }
 
-          const result = await handleAiGenerate(
+          const handlerFn = url === '/api/ai/session' ? handleAiSession : handleAiGenerate;
+          const result = await handlerFn(
             {
               method: req.method || 'GET',
               headers: req.headers,

@@ -721,6 +721,7 @@ def run_tests(base_url: str) -> None:
                     "enabled": True,
                     "configured": True,
                     "requiresAccessToken": True,
+                    "authenticated": False,
                     "provider": "gemini",
                     "model": "gemini-2.5-flash",
                     "limits": {
@@ -730,6 +731,14 @@ def run_tests(base_url: str) -> None:
                         "maxOutputTokens": 6144,
                     },
                 }),
+            ),
+        )
+        page.route(
+            "**/api/ai/session",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"authenticated": True, "expiresAt": 4102444800000}),
             ),
         )
         page.route(
@@ -748,6 +757,26 @@ def run_tests(base_url: str) -> None:
         page.get_by_role("button", name="Describe with AI").click()
         page.wait_for_timeout(150)
 
+        # Unlock via server-side session exchange (never stored in sessionStorage/localStorage)
+        assert page.get_by_role("button", name="Generate Preview").is_disabled(), (
+            "Generate Preview should remain disabled until AI session is unlocked"
+        )
+        page.get_by_placeholder("Enter consultant access code").fill("synthetic-access-code-999")
+        page.get_by_role("button", name="Unlock AI Session").click()
+        page.wait_for_timeout(150)
+        assert page.get_by_text("AI session unlocked").is_visible()
+
+        leaked_in_storage = page.evaluate(
+            """() => {
+            const ss = JSON.stringify(sessionStorage);
+            const ls = JSON.stringify(localStorage);
+            return ss.includes('synthetic-access-code-999') || ls.includes('synthetic-access-code-999');
+          }"""
+        )
+        assert not leaked_in_storage, (
+            "Consultant access code must NEVER be persisted in sessionStorage or localStorage"
+        )
+
         page.get_by_placeholder("e.g., Northstar Health — Lead-to-Deal").fill(
             "Synthetic AI Co — Blueprint"
         )
@@ -756,7 +785,6 @@ def run_tests(base_url: str) -> None:
         ).fill(
             "Inbound leads submit our website demo form, creating HubSpot Contact records and triggering Sales Deal creation."
         )
-        page.get_by_placeholder("Enter consultant access code").fill("test-access-code")
         page.get_by_role("button", name="Generate Preview").click()
 
         # Visual Read-Only Diagram Preview should render nodes + summary sections

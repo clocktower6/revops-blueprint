@@ -23,6 +23,7 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
 
     const ai = new GoogleGenAI({ apiKey: this.apiKey });
     const timeoutMs = input.timeoutMs ?? 25_000;
+    const startedAt = Date.now();
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -50,6 +51,7 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
       });
 
       const response = await Promise.race([responsePromise, timeoutPromise]);
+      const latencyMs = Date.now() - startedAt;
       const rawText = (response.text || '').trim();
       if (!rawText) {
         throw new AiProviderError(
@@ -59,10 +61,21 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
         );
       }
 
+      const um = response.usageMetadata;
+      const usage = um
+        ? {
+            promptTokens: um.promptTokenCount,
+            outputTokens: um.candidatesTokenCount,
+            totalTokens: um.totalTokenCount,
+          }
+        : undefined;
+
       return {
         rawText,
         model: this.model,
         provider: this.name,
+        latencyMs,
+        usage,
       };
     } catch (err) {
       if (err instanceof AiProviderError) {
@@ -72,7 +85,6 @@ export class GeminiProviderAdapter implements AiProviderAdapter {
         err instanceof Error && err.message
           ? err.message
           : 'Unexpected AI provider error.';
-      // Never echo raw API keys if a provider error message includes headers/config
       const safeMessage = message.replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted]');
       throw new AiProviderError(
         `AI provider request failed: ${safeMessage}`,

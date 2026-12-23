@@ -9,56 +9,155 @@ export interface RateLimitCheckResult {
   error?: string;
 }
 
-const WINDOW_SECONDS = 3600;
+const HOUR_WINDOW_SECONDS = 3600;
+const AUTH_WINDOW_SECONDS = 900; // 15 minutes
+const DAY_WINDOW_SECONDS = 90_000; // 25h TTL for UTC daily key
+
 const localDevBuckets = new Map<string, { count: number; resetAt: number }>();
 
 export function resetLocalDevRateLimiter(): void {
   localDevBuckets.clear();
 }
 
-function checkLocalDevMemoryLimit(key: string, limit: number): RateLimitCheckResult {
+function getLocalDevCounter(key: string, windowSeconds: number, increment: boolean): {
+  count: number;
+  resetAfterSeconds: number;
+} {
   const now = Date.now();
   const existing = localDevBuckets.get(key);
 
   if (!existing || now >= existing.resetAt) {
-    localDevBuckets.set(key, { count: 1, resetAt: now + WINDOW_SECONDS * 1000 });
-    return {
-      allowed: true,
-      remaining: Math.max(0, limit - 1),
-      limit,
-      resetAfterSeconds: WINDOW_SECONDS,
-    };
+    if (!increment) {
+      return { count: 0, resetAfterSeconds: windowSeconds };
+    }
+    localDevBuckets.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
+    return { count: 1, resetAfterSeconds: windowSeconds };
   }
 
-  existing.count += 1;
+  if (increment) {
+    existing.count += 1;
+  }
   const resetAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
-  if (existing.count > limit) {
-    return {
-      allowed: false,
-      statusCode: 429,
-      remaining: 0,
-      limit,
-      resetAfterSeconds,
-      error: `Rate limit exceeded (${limit} requests/hour). Please retry in ${Math.ceil(
-        resetAfterSeconds / 60
-      )} minute(s).`,
-    };
+  return { count: existing.count, resetAfterSeconds };
+}
+
+async function runRedisPipeline(
+  config: AiServerConfig,
+  commands: string[][],
+  fetchImpl: typeof fetch
+): Promise<Array<{ result?: number | string | null; error?: string }>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetchImpl(`${config.upstashRedisUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.upstashRedisToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(commands),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`Redis REST status ${res.status}`);
+    }
+    return (await res.json()) as Array<{ result?: number | string | null; error?: string }>;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function incrementDistributedCounter(
+  redisKey: string,
+  windowSeconds: number,
+  config: AiServerConfig,
+  fetchImpl: typeof fetch
+): Promise<{ ok: true; count: number; resetAfterSeconds: number } | { ok: false }> {
+  const hasDistributed = Boolean(config.upstashRedisUrl && config.upstashRedisToken);
+  if (!hasDistributed) {
+    if (config.isProduction) {
+      return { ok: false };
+    }
+    const local = getLocalDevCounter(redisKey, windowSeconds, true);
+    return { ok: true, count: local.count, resetAfterSeconds: local.resetAfterSeconds };
   }
 
-  return {
-    allowed: true,
-    remaining: Math.max(0, limit - existing.count),
-    limit,
-    resetAfterSeconds,
-  };
+  try {
+    const payload = await runRedisPipeline(
+      config,
+      [
+        ['INCR', redisKey],
+        ['EXPIRE', redisKey, String(windowSeconds), 'NX'],
+        ['TTL', redisKey],
+      ],
+      fetchImpl
+    );
+    const count = Number(payload?.[0]?.result ?? NaN);
+    const ttl = Number(payload?.[2]?.result ?? windowSeconds);
+    if (!Number.isFinite(count)) {
+      throw new Error('Invalid Redis INCR response');
+    }
+    return {
+      ok: true,
+      count,
+      resetAfterSeconds: ttl > 0 ? ttl : windowSeconds,
+    };
+  } catch {
+    if (config.isProduction) {
+      return { ok: false };
+    }
+    const local = getLocalDevCounter(redisKey, windowSeconds, true);
+    return { ok: true, count: local.count, resetAfterSeconds: local.resetAfterSeconds };
+  }
+}
+
+async function readDistributedCounter(
+  redisKey: string,
+  windowSeconds: number,
+  config: AiServerConfig,
+  fetchImpl: typeof fetch
+): Promise<{ ok: true; count: number; resetAfterSeconds: number } | { ok: false }> {
+  const hasDistributed = Boolean(config.upstashRedisUrl && config.upstashRedisToken);
+  if (!hasDistributed) {
+    if (config.isProduction) {
+      return { ok: false };
+    }
+    const local = getLocalDevCounter(redisKey, windowSeconds, false);
+    return { ok: true, count: local.count, resetAfterSeconds: local.resetAfterSeconds };
+  }
+
+  try {
+    const payload = await runRedisPipeline(
+      config,
+      [
+        ['GET', redisKey],
+        ['TTL', redisKey],
+      ],
+      fetchImpl
+    );
+    const raw = payload?.[0]?.result;
+    const count = raw === null || raw === undefined ? 0 : Number(raw);
+    const ttl = Number(payload?.[1]?.result ?? windowSeconds);
+    if (!Number.isFinite(count)) {
+      throw new Error('Invalid Redis GET response');
+    }
+    return {
+      ok: true,
+      count,
+      resetAfterSeconds: ttl > 0 ? ttl : windowSeconds,
+    };
+  } catch {
+    if (config.isProduction) {
+      return { ok: false };
+    }
+    const local = getLocalDevCounter(redisKey, windowSeconds, false);
+    return { ok: true, count: local.count, resetAfterSeconds: local.resetAfterSeconds };
+  }
 }
 
 /**
- * Enforces rate limiting for AI endpoints.
- * - Uses distributed Upstash Redis REST pipeline when configured.
- * - In production (VERCEL=1 or NODE_ENV=production), FAILS CLOSED (503) if the
- *   distributed rate limiter is unconfigured or unavailable — never falls back to memory.
- * - Permits in-memory rate limiting ONLY during local development.
+ * Per-client hourly AI generation rate limiter.
+ * Fails closed (503) in production if distributed Redis is unconfigured or unreachable.
  */
 export async function checkAiRateLimit(
   identifier: string,
@@ -67,86 +166,169 @@ export async function checkAiRateLimit(
 ): Promise<RateLimitCheckResult> {
   const limit = config.rateLimitPerHour;
   const redisKey = `revops_ai_rl:${identifier}`;
-
-  const hasDistributed = Boolean(config.upstashRedisUrl && config.upstashRedisToken);
-
-  if (!hasDistributed) {
-    if (config.isProduction) {
-      return {
-        allowed: false,
-        statusCode: 503,
-        remaining: 0,
-        limit,
-        resetAfterSeconds: WINDOW_SECONDS,
-        error:
-          'AI service temporarily unavailable: distributed rate limiting is not configured for production.',
-      };
-    }
-    return checkLocalDevMemoryLimit(redisKey, limit);
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const res = await fetchImpl(`${config.upstashRedisUrl}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.upstashRedisToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify([
-        ['INCR', redisKey],
-        ['EXPIRE', redisKey, String(WINDOW_SECONDS), 'NX'],
-        ['TTL', redisKey],
-      ]),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      throw new Error(`Redis REST status ${res.status}`);
-    }
-
-    const payload = (await res.json()) as Array<{ result?: number; error?: string }>;
-    const count = Number(payload?.[0]?.result ?? NaN);
-    const ttl = Number(payload?.[2]?.result ?? WINDOW_SECONDS);
-    if (!Number.isFinite(count)) {
-      throw new Error('Invalid Redis INCR response');
-    }
-
-    const resetAfterSeconds = ttl > 0 ? ttl : WINDOW_SECONDS;
-    if (count > limit) {
-      return {
-        allowed: false,
-        statusCode: 429,
-        remaining: 0,
-        limit,
-        resetAfterSeconds,
-        error: `Rate limit exceeded (${limit} requests/hour). Please retry in ${Math.ceil(
-          resetAfterSeconds / 60
-        )} minute(s).`,
-      };
-    }
-
+  const res = await incrementDistributedCounter(redisKey, HOUR_WINDOW_SECONDS, config, fetchImpl);
+  if (!res.ok) {
     return {
-      allowed: true,
-      remaining: Math.max(0, limit - count),
+      allowed: false,
+      statusCode: 503,
+      remaining: 0,
       limit,
-      resetAfterSeconds,
+      resetAfterSeconds: HOUR_WINDOW_SECONDS,
+      error:
+        'AI service temporarily unavailable: distributed rate limiter is not available in production.',
     };
-  } catch {
-    if (config.isProduction) {
-      return {
-        allowed: false,
-        statusCode: 503,
-        remaining: 0,
-        limit,
-        resetAfterSeconds: WINDOW_SECONDS,
-        error:
-          'AI service temporarily unavailable: distributed rate limiter could not be reached.',
-      };
-    }
-    // Local development fallback only
-    return checkLocalDevMemoryLimit(redisKey, limit);
   }
+
+  if (res.count > limit) {
+    return {
+      allowed: false,
+      statusCode: 429,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: res.resetAfterSeconds,
+      error: `Rate limit exceeded (${limit} requests/hour). Please retry in ${Math.ceil(
+        res.resetAfterSeconds / 60
+      )} minute(s).`,
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - res.count),
+    limit,
+    resetAfterSeconds: res.resetAfterSeconds,
+  };
+}
+
+/**
+ * Checks whether an IP is currently locked out from unsuccessful access-code attempts.
+ */
+export async function checkAuthFailureLimit(
+  ip: string,
+  config: AiServerConfig,
+  fetchImpl: typeof fetch = fetch
+): Promise<RateLimitCheckResult> {
+  const limit = config.authMaxFailuresPer15m;
+  const redisKey = `revops_ai_auth_fail:${ip}`;
+  const res = await readDistributedCounter(redisKey, AUTH_WINDOW_SECONDS, config, fetchImpl);
+  if (!res.ok) {
+    return {
+      allowed: false,
+      statusCode: 503,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: AUTH_WINDOW_SECONDS,
+      error:
+        'AI authentication temporarily unavailable: distributed rate limiter is not available in production.',
+    };
+  }
+
+  if (res.count >= limit) {
+    return {
+      allowed: false,
+      statusCode: 429,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: res.resetAfterSeconds,
+      error: `Too many failed access-code attempts. Please retry in ${Math.ceil(
+        res.resetAfterSeconds / 60
+      )} minute(s).`,
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - res.count),
+    limit,
+    resetAfterSeconds: res.resetAfterSeconds,
+  };
+}
+
+/**
+ * Records an unsuccessful access-code attempt for the given IP.
+ */
+export async function recordAuthFailure(
+  ip: string,
+  config: AiServerConfig,
+  fetchImpl: typeof fetch = fetch
+): Promise<RateLimitCheckResult> {
+  const limit = config.authMaxFailuresPer15m;
+  const redisKey = `revops_ai_auth_fail:${ip}`;
+  const res = await incrementDistributedCounter(redisKey, AUTH_WINDOW_SECONDS, config, fetchImpl);
+  if (!res.ok) {
+    return {
+      allowed: false,
+      statusCode: 503,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: AUTH_WINDOW_SECONDS,
+      error:
+        'AI authentication temporarily unavailable: distributed rate limiter is not available in production.',
+    };
+  }
+
+  if (res.count >= limit) {
+    return {
+      allowed: false,
+      statusCode: 429,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: res.resetAfterSeconds,
+      error: `Too many failed access-code attempts. Please retry in ${Math.ceil(
+        res.resetAfterSeconds / 60
+      )} minute(s).`,
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - res.count),
+    limit,
+    resetAfterSeconds: res.resetAfterSeconds,
+  };
+}
+
+/**
+ * Enforces a configurable global daily AI usage ceiling across all serverless instances.
+ * Fails closed (503) in production if distributed Redis is unconfigured or unreachable.
+ */
+export async function checkGlobalDailyCeiling(
+  config: AiServerConfig,
+  fetchImpl: typeof fetch = fetch,
+  nowDate = new Date()
+): Promise<RateLimitCheckResult> {
+  const limit = config.dailyGlobalLimit;
+  const utcDay = nowDate.toISOString().slice(0, 10); // YYYY-MM-DD
+  const redisKey = `revops_ai_daily:${utcDay}`;
+
+  const res = await incrementDistributedCounter(redisKey, DAY_WINDOW_SECONDS, config, fetchImpl);
+  if (!res.ok) {
+    return {
+      allowed: false,
+      statusCode: 503,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: DAY_WINDOW_SECONDS,
+      error:
+        'AI service temporarily unavailable: distributed usage ceiling store is not available in production.',
+    };
+  }
+
+  if (res.count > limit) {
+    return {
+      allowed: false,
+      statusCode: 429,
+      remaining: 0,
+      limit,
+      resetAfterSeconds: res.resetAfterSeconds,
+      error: `Global daily AI usage ceiling (${limit} requests/day) has been reached. Manual diagramming remains fully available.`,
+    };
+  }
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - res.count),
+    limit,
+    resetAfterSeconds: res.resetAfterSeconds,
+  };
 }

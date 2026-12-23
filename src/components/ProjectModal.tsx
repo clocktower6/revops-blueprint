@@ -6,8 +6,10 @@ import {
   KeyRound,
   LayoutTemplate,
   Loader2,
+  Lock,
   ShieldCheck,
   Sparkles,
+  Unlock,
   X,
 } from 'lucide-react';
 import { CRMProfile, Project } from '../types/schema';
@@ -22,10 +24,10 @@ import { useBlueprintStore } from '../store/useBlueprintStore';
 import {
   AiClientError,
   AiGenerateResponse,
+  clearAiSession,
   generateArchitecture,
   getAiStatus,
-  getSessionAiToken,
-  setSessionAiToken,
+  unlockAiSession,
 } from '../services/aiClient';
 import { AiProposalPreview } from './AiProposalPreview';
 
@@ -58,7 +60,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
   const [aiStatusLoading, setAiStatusLoading] = useState(false);
   const [aiContext, setAiContext] = useState<AiProjectContext>(DEFAULT_AI_CONTEXT);
   const [aiDescription, setAiDescription] = useState('');
-  const [accessToken, setAccessToken] = useState(() => getSessionAiToken());
+  // Ephemeral access code input — exchanged for an HttpOnly cookie, NEVER persisted in browser storage
+  const [accessCodeInput, setAccessCodeInput] = useState('');
+  const [unlockingSession, setUnlockingSession] = useState(false);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<{ message: string; details?: string[] } | null>(null);
   const [proposalState, setProposalState] = useState<{
@@ -103,6 +107,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
       abortRef.current = null;
     }
     setAiGenerating(false);
+    setAccessCodeInput('');
     onClose();
   };
 
@@ -111,6 +116,47 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
     createBlankProjectAction(projectName.trim() || 'Untitled RevOps Blueprint', profile);
     setProjectName('');
     handleClose();
+  };
+
+  const handleUnlockSession = async () => {
+    const code = accessCodeInput.trim();
+    if (!code) {
+      setAiError({ message: 'Enter your consultant access code to unlock an AI session.' });
+      return;
+    }
+
+    setUnlockingSession(true);
+    setAiError(null);
+    try {
+      const session = await unlockAiSession(code);
+      // Immediately wipe raw access code from component memory
+      setAccessCodeInput('');
+      setAiStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              authenticated: session.authenticated,
+              sessionExpiresAt: session.expiresAt,
+            }
+          : prev
+      );
+    } catch (err) {
+      if (err instanceof AiClientError) {
+        if (err.code === 'ABORTED') return;
+        setAiError({ message: err.message });
+      } else {
+        setAiError({ message: 'Unexpected error while unlocking AI session.' });
+      }
+    } finally {
+      setUnlockingSession(false);
+    }
+  };
+
+  const handleLockSession = async () => {
+    await clearAiSession();
+    setAiStatus((prev) =>
+      prev ? { ...prev, authenticated: false, sessionExpiresAt: undefined } : prev
+    );
   };
 
   const runAiGeneration = async () => {
@@ -122,9 +168,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
       return;
     }
 
-    if (aiStatus?.requiresAccessToken && !accessToken.trim()) {
+    if (aiStatus?.requiresAccessToken && !aiStatus.authenticated) {
       setAiError({
-        message: 'Enter your AI access code to generate an architecture proposal.',
+        message: 'Unlock your AI session with your consultant access code before generating.',
       });
       return;
     }
@@ -138,10 +184,6 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
     setAiGenerating(true);
     setAiError(null);
 
-    if (accessToken.trim()) {
-      setSessionAiToken(accessToken);
-    }
-
     const requestContext: AiProjectContext = {
       ...aiContext,
       projectName: aiContext.projectName.trim(),
@@ -154,7 +196,6 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
     try {
       const response = await generateArchitecture(
         { context: requestContext, description: trimmedDescription },
-        accessToken,
         controller.signal
       );
       setProposalState({
@@ -165,6 +206,11 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
     } catch (err) {
       if (err instanceof AiClientError) {
         if (err.code === 'ABORTED') return;
+        if (err.status === 401) {
+          setAiStatus((prev) =>
+            prev ? { ...prev, authenticated: false, sessionExpiresAt: undefined } : prev
+          );
+        }
         setAiError({ message: err.message, details: err.details });
       } else {
         setAiError({
@@ -197,6 +243,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
   };
 
   const isWideModal = tab === 'ai' && Boolean(proposalState);
+  const isAiAvailable = Boolean(aiStatus && aiStatus.enabled && aiStatus.configured);
+  const needsSessionUnlock = Boolean(
+    isAiAvailable && aiStatus?.requiresAccessToken && !aiStatus.authenticated
+  );
 
   return (
     <div
@@ -405,6 +455,70 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
                 </div>
               )}
 
+              {/* HttpOnly Session Cookie Exchange Banner */}
+              {isAiAvailable && aiStatus?.requiresAccessToken && (
+                <div
+                  data-testid="ai-session-panel"
+                  className="rounded-lg border border-slate-200 dark:border-[#2C323D] bg-slate-50/80 dark:bg-[#14171D] px-3.5 py-2.5 space-y-2"
+                >
+                  {aiStatus.authenticated ? (
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                        <Unlock className="w-3.5 h-3.5" />
+                        AI session unlocked (short-lived HttpOnly cookie)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLockSession()}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-[#2C323D] px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#22262F]"
+                      >
+                        <Lock className="w-3 h-3" />
+                        Lock Session
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <KeyRound className="w-3 h-3 text-[#F97316]" />
+                        Consultant Access Code{' '}
+                        <span className="font-normal normal-case">
+                          (exchanged server-side for an HttpOnly session cookie; never stored in browser storage)
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={accessCodeInput}
+                          onChange={(e) => setAccessCodeInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleUnlockSession();
+                            }
+                          }}
+                          placeholder="Enter consultant access code"
+                          className="flex-1 rounded-md border border-slate-200 dark:border-[#2C323D] bg-white dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
+                        />
+                        <button
+                          type="button"
+                          disabled={unlockingSession}
+                          onClick={() => void handleUnlockSession()}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-[#262B35] px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-[#313846] disabled:opacity-50"
+                        >
+                          {unlockingSession ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Unlock className="w-3.5 h-3.5" />
+                          )}
+                          Unlock AI Session
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Context Grid (all fields optional/unknown-friendly) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -547,24 +661,6 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
                 />
               </div>
 
-              {/* Session Access Code (only shown when server requires it) */}
-              {aiStatus?.requiresAccessToken && (
-                <div>
-                  <label className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                    <KeyRound className="w-3 h-3 text-[#F97316]" />
-                    AI Access Code <span className="font-normal normal-case">(stored for this browser session only)</span>
-                  </label>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={accessToken}
-                    onChange={(e) => setAccessToken(e.target.value)}
-                    placeholder="Enter consultant access code"
-                    className="w-full rounded-md border border-slate-200 dark:border-[#2C323D] bg-slate-50 dark:bg-[#111317] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-[#F97316]"
-                  />
-                </div>
-              )}
-
               {/* Privacy disclosure */}
               <div className="flex items-start gap-2 rounded-lg border border-slate-200 dark:border-[#262B35] bg-slate-50/70 dark:bg-[#14171D] px-3 py-2 text-[11px] text-slate-600 dark:text-slate-400">
                 <ShieldCheck className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
@@ -603,10 +699,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({ open, onClose }) => 
                 </button>
                 <button
                   type="submit"
-                  disabled={
-                    aiGenerating ||
-                    Boolean(aiStatus && (!aiStatus.enabled || !aiStatus.configured))
-                  }
+                  disabled={aiGenerating || !isAiAvailable || needsSessionUnlock}
                   className="inline-flex items-center gap-1.5 rounded-md bg-[#F97316] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#EA580C] disabled:opacity-50"
                 >
                   {aiGenerating ? (

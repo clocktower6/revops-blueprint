@@ -9,7 +9,7 @@ export default function handler(req: VercelRequest, res: VercelResponse): void {
   }
 
   const config = loadAiServerConfig();
-  const result = handleAiStatus(config);
+  const result = handleAiStatus(config, req.headers);
 
   if (result.headers) {
     for (const [k, v] of Object.entries(result.headers)) {

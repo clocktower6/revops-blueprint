@@ -2,11 +2,16 @@ import { AiGenerationLimits, DEFAULT_AI_LIMITS } from '../../src/types/ai';
 
 export interface AiServerConfig {
   enabled: boolean;
+  killSwitch: boolean;
   isProduction: boolean;
   geminiApiKey: string;
   model: string;
   accessToken: string;
+  sessionSecret: string;
+  sessionTtlSeconds: number;
   rateLimitPerHour: number;
+  authMaxFailuresPer15m: number;
+  dailyGlobalLimit: number;
   upstashRedisUrl: string;
   upstashRedisToken: string;
   limits: AiGenerationLimits;
@@ -23,15 +28,21 @@ export function loadAiServerConfig(
   env: Record<string, string | undefined> = process.env
 ): AiServerConfig {
   const isProduction = env.VERCEL === '1' || env.NODE_ENV === 'production';
-  const enabled = env.AI_ENABLED === 'true';
+  const killSwitch = env.AI_KILL_SWITCH === 'true';
+  const enabled = !killSwitch && env.AI_ENABLED === 'true';
 
   return {
     enabled,
+    killSwitch,
     isProduction,
     geminiApiKey: (env.GEMINI_API_KEY || '').trim(),
     model: (env.AI_MODEL || 'gemini-2.5-flash').trim(),
     accessToken: (env.AI_ACCESS_TOKEN || '').trim(),
+    sessionSecret: (env.AI_SESSION_SECRET || '').trim(),
+    sessionTtlSeconds: parsePositiveInt(env.AI_SESSION_TTL_SECONDS, 3600, 60, 28800),
     rateLimitPerHour: parsePositiveInt(env.AI_RATE_LIMIT_PER_HOUR, 20, 1, 500),
+    authMaxFailuresPer15m: parsePositiveInt(env.AI_AUTH_MAX_FAILURES_PER_15M, 5, 1, 50),
+    dailyGlobalLimit: parsePositiveInt(env.AI_DAILY_GLOBAL_LIMIT, 100, 1, 10000),
     upstashRedisUrl: (env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, ''),
     upstashRedisToken: (env.UPSTASH_REDIS_REST_TOKEN || '').trim(),
     limits: {

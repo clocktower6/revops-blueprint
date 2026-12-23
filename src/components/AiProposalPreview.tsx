@@ -48,8 +48,16 @@ interface AiProposalPreviewProps {
   meta?: {
     provider: string;
     model: string;
+    latencyMs?: number;
+    usage?: {
+      promptTokens?: number;
+      outputTokens?: number;
+      totalTokens?: number;
+    };
     remainingRequests: number;
     rateLimitPerHour: number;
+    dailyRemaining?: number;
+    dailyLimit?: number;
   };
   regenerating: boolean;
   onAccept: (project: Project) => void;
@@ -560,7 +568,18 @@ export const AiProposalPreview: React.FC<AiProposalPreviewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-[#262B35] px-5 py-3 bg-slate-50/70 dark:bg-[#13161B]">
         <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
           {meta
-            ? `Model: ${meta.model} · ${meta.remainingRequests}/${meta.rateLimitPerHour} hourly requests remaining · Existing projects are not modified.`
+            ? [
+                `Model: ${meta.model}`,
+                meta.latencyMs !== undefined ? `${(meta.latencyMs / 1000).toFixed(1)}s` : null,
+                meta.usage?.totalTokens ? `${meta.usage.totalTokens.toLocaleString()} tokens` : null,
+                `${meta.remainingRequests}/${meta.rateLimitPerHour} hourly`,
+                meta.dailyRemaining !== undefined && meta.dailyLimit !== undefined
+                  ? `${meta.dailyRemaining}/${meta.dailyLimit} daily`
+                  : null,
+                'Existing projects are not modified.',
+              ]
+                .filter(Boolean)
+                .join(' · ')
             : 'Accepting creates a new editable project without modifying existing projects.'}
         </div>
         <div className="flex items-center gap-2">
