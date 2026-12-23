@@ -18,7 +18,7 @@ import {
 import { CatalogElement, RELATIONSHIP_META } from '../catalog/elements';
 import { createBlankProject, STARTER_TEMPLATES } from '../templates/starterTemplates';
 import { createId } from '../utils/id';
-import { applyDagreLayout } from '../utils/layout';
+import { applyDagreLayout, orientEdgesForLayout } from '../utils/layout';
 import {
   cloneDiagramTree,
   cloneSubprocessFromMap,
@@ -395,8 +395,17 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
     }, 3200);
   },
 
-  setSelection: (nodeIds, edgeId) =>
-    set({ selectedNodeIds: nodeIds, selectedEdgeId: edgeId }),
+  setSelection: (nodeIds, edgeId) => {
+    const { selectedNodeIds, selectedEdgeId } = get();
+    if (
+      selectedEdgeId === edgeId &&
+      selectedNodeIds.length === nodeIds.length &&
+      selectedNodeIds.every((id, idx) => id === nodeIds[idx])
+    ) {
+      return;
+    }
+    set({ selectedNodeIds: nodeIds, selectedEdgeId: edgeId });
+  },
 
   setEditingNodeId: (nodeId) => set({ editingNodeId: nodeId }),
 
@@ -1261,21 +1270,42 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
     set((state) => {
       const proj = state.getActiveProject();
       const diag = state.getActiveDiagram();
+      const existingContainer = diag.nodes.find(
+        (n) => n.id === containerId && n.isContainer
+      );
+      const newX = Math.round(bounds.x);
+      const newY = Math.round(bounds.y);
+      const dx = existingContainer ? existingContainer.visual.position.x - newX : 0;
+      const dy = existingContainer ? existingContainer.visual.position.y - newY : 0;
+
       const updatedDiag: Diagram = {
         ...diag,
-        nodes: diag.nodes.map((n) =>
-          n.id === containerId && n.isContainer
-            ? {
-                ...n,
-                visual: {
-                  ...n.visual,
-                  position: { x: Math.round(bounds.x), y: Math.round(bounds.y) },
-                  width: Math.max(260, Math.round(bounds.width)),
-                  height: Math.max(160, Math.round(bounds.height)),
+        nodes: diag.nodes.map((n) => {
+          if (n.id === containerId && n.isContainer) {
+            return {
+              ...n,
+              visual: {
+                ...n.visual,
+                position: { x: newX, y: newY },
+                width: Math.max(260, Math.round(bounds.width)),
+                height: Math.max(160, Math.round(bounds.height)),
+              },
+            };
+          }
+          if (!n.isContainer && n.containerId === containerId && (dx !== 0 || dy !== 0)) {
+            return {
+              ...n,
+              visual: {
+                ...n.visual,
+                position: {
+                  x: Math.max(12, Math.round(n.visual.position.x + dx)),
+                  y: Math.max(54, Math.round(n.visual.position.y + dy)),
                 },
-              }
-            : n
-        ),
+              },
+            };
+          }
+          return n;
+        }),
         updatedAt: new Date().toISOString(),
       };
       const updatedProj: Project = {
@@ -1876,9 +1906,11 @@ export const useBlueprintStore = create<BlueprintStoreState>((set, get) => ({
       const proj = state.getActiveProject();
       const diag = state.getActiveDiagram();
       const laidOut = applyDagreLayout(diag.nodes, diag.edges, direction);
+      const orientedEdges = orientEdgesForLayout(laidOut, diag.edges, direction);
       const updatedDiag: Diagram = {
         ...diag,
         nodes: laidOut,
+        edges: orientedEdges,
         updatedAt: new Date().toISOString(),
       };
       const updatedProj: Project = {

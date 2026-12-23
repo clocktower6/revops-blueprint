@@ -533,12 +533,12 @@ export const PropertiesInspector: React.FC = () => {
           <div>
             <label className={FIELD_LABEL}>Description</label>
             <textarea
-              rows={2}
+              rows={3}
               value={selectedNode.semantics.description}
               onChange={(e) =>
                 updateNodeSemantics(selectedNode.id, { description: e.target.value }, 'coalesce')
               }
-              className={INPUT_CLS}
+              className={`${INPUT_CLS} resize-y leading-relaxed`}
             />
           </div>
 
@@ -844,13 +844,13 @@ export const PropertiesInspector: React.FC = () => {
           <div>
             <label className={FIELD_LABEL}>Description</label>
             <textarea
-              rows={2}
+              rows={3}
               value={sem.description}
               onChange={(e) =>
                 updateNodeSemantics(selectedNode.id, { description: e.target.value }, 'coalesce')
               }
               placeholder="Functional purpose in the revenue lifecycle..."
-              className={INPUT_CLS}
+              className={`${INPUT_CLS} resize-y leading-relaxed`}
             />
           </div>
 
@@ -1203,12 +1203,12 @@ export const PropertiesInspector: React.FC = () => {
           <div>
             <label className={FIELD_LABEL}>Diagram Description</label>
             <textarea
-              rows={2}
+              rows={4}
               value={diagram.description}
               onChange={(e) =>
                 updateDiagramMeta(diagram.id, { description: e.target.value })
               }
-              className={INPUT_CLS}
+              className={`${INPUT_CLS} resize-y leading-relaxed`}
             />
           </div>
           <button

@@ -5,7 +5,7 @@ const DEFAULT_NODE_W = 240;
 const DEFAULT_NODE_H = 88;
 const EXPANDED_NODE_H = 210;
 const CONTAINER_PAD_X = 36;
-const CONTAINER_PAD_TOP = 64;
+const CONTAINER_PAD_TOP = 76;
 const CONTAINER_PAD_BOTTOM = 36;
 
 /**
@@ -171,4 +171,75 @@ export function applyDagreLayout(
   }
 
   return cloned;
+}
+
+/**
+ * Re-orients edge sourceHandle/targetHandle IDs to match the chosen auto-layout
+ * orientation ('LR' or 'TB') and relative node positions, preserving all edge
+ * semantics (labels, conditions, types) and avoiding routing through container headers.
+ */
+export function orientEdgesForLayout(
+  nodes: BlueprintNode[],
+  edges: BlueprintEdge[],
+  direction: 'LR' | 'TB'
+): BlueprintEdge[] {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+
+  const getAbsCenter = (node: BlueprintNode): { x: number; y: number } => {
+    const parent = node.containerId ? nodeMap.get(node.containerId) : undefined;
+    const absX = (parent ? parent.visual.position.x : 0) + node.visual.position.x;
+    const absY = (parent ? parent.visual.position.y : 0) + node.visual.position.y;
+    const w = node.isContainer
+      ? node.visual.width || 420
+      : node.visual.width || DEFAULT_NODE_W;
+    const h = node.isContainer
+      ? node.visual.collapsed
+        ? 64
+        : node.visual.height || 260
+      : node.visual.expanded
+      ? EXPANDED_NODE_H
+      : DEFAULT_NODE_H;
+    return { x: absX + w / 2, y: absY + h / 2 };
+  };
+
+  return edges.map((edge) => {
+    const src = nodeMap.get(edge.source);
+    const tgt = nodeMap.get(edge.target);
+    if (!src || !tgt) return edge;
+
+    const sc = getAbsCenter(src);
+    const tc = getAbsCenter(tgt);
+    const dx = tc.x - sc.x;
+    const dy = tc.y - sc.y;
+
+    let sourceHandle: string;
+    let targetHandle: string;
+
+    if (direction === 'LR') {
+      if (Math.abs(dx) >= 60) {
+        sourceHandle = dx >= 0 ? 'right' : 'left';
+        targetHandle = dx >= 0 ? 'left' : 'right';
+      } else {
+        sourceHandle = dy >= 0 ? 'bottom' : 'top';
+        targetHandle = dy >= 0 ? 'top' : 'bottom';
+      }
+    } else {
+      // TB layout: prefer side entry when crossing into a container from the left/right
+      const crossesIntoContainer =
+        !src.containerId && Boolean(tgt.containerId) && Math.abs(dx) > Math.abs(dy) * 0.85;
+      if (crossesIntoContainer || Math.abs(dy) < 40) {
+        sourceHandle = dx >= 0 ? 'right' : 'left';
+        targetHandle = dx >= 0 ? 'left' : 'right';
+      } else {
+        sourceHandle = dy >= 0 ? 'bottom' : 'top';
+        targetHandle = dy >= 0 ? 'top' : 'bottom';
+      }
+    }
+
+    return {
+      ...edge,
+      sourceHandle,
+      targetHandle,
+    };
+  });
 }
