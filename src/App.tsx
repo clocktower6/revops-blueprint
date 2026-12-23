@@ -153,7 +153,11 @@ export default function App() {
 
         {toast && (
           <div
-            className={`fixed bottom-5 right-5 z-50 rounded-lg border px-3.5 py-2 text-xs font-semibold shadow-lg transition-all ${
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-50 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-semibold shadow-lg transition-all ${
+              presentationMode ? 'bottom-20' : 'bottom-5'
+            } ${
               toast.tone === 'error'
                 ? 'border-red-500/40 bg-red-600 text-white'
                 : toast.tone === 'success'

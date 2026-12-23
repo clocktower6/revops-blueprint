@@ -63,15 +63,18 @@
 }
 
 .dark .react-flow__minimap {
-  background: #181b20 !important;
-  border: 1px solid #2c323d;
+  background: #161920 !important;
+  border: 1px solid #3a4252;
   border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 
 .react-flow__minimap {
+  background: #f8fafc !important;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
 /* Clean export mode: strip editing handles, resizers, selection rings, and action micro-buttons */

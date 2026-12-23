@@ -179,16 +179,19 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       />
 
       {/* Left: Brand + Project Switcher + Diagram Switcher */}
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-2 pr-2 border-r border-slate-200 dark:border-[#262B35]">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#F97316] text-white font-bold text-xs tracking-tight shadow-sm">
+      <div className="flex items-center gap-1.5 min-w-0 shrink">
+        <div
+          title="RevOps Blueprint by ReviseOps"
+          className="flex items-center gap-2 pr-2 shrink-0 border-r border-slate-200 dark:border-[#262B35]"
+        >
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F97316] text-white font-bold text-xs tracking-tight shadow-sm">
             RB
           </div>
-          <div className="hidden xl:block leading-tight">
-            <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-white">
+          <div className="hidden 2xl:block leading-tight whitespace-nowrap">
+            <div className="text-xs font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
               RevOps Blueprint
             </div>
-            <div className="text-[9.5px] text-slate-500 dark:text-slate-400">
+            <div className="text-[9.5px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
               by ReviseOps
             </div>
           </div>
@@ -198,7 +201,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={toggleLeftPanel}
           title="Toggle Element Library"
-          className={`flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-[#222730] ${
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-[#222730] ${
             leftPanelOpen ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-[#222730]' : ''
           }`}
         >
@@ -206,7 +209,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </button>
 
         {/* Project Switcher */}
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             type="button"
             onClick={() => {
@@ -214,7 +217,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               setDiagramMenuOpen(false);
               setExportMenuOpen(false);
             }}
-            className="flex h-8 max-w-[205px] items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#2B313D] bg-slate-50 dark:bg-[#1C2028] px-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600"
+            title={`Project: ${activeProject.name}`}
+            className="flex h-8 max-w-[155px] xl:max-w-[175px] 2xl:max-w-[205px] items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#2B313D] bg-slate-50 dark:bg-[#1C2028] px-2 text-xs font-semibold text-slate-900 dark:text-slate-100 hover:border-slate-300 dark:hover:border-slate-600 whitespace-nowrap"
           >
             <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[#F97316]" />
             <span className="truncate">{activeProject.name}</span>
@@ -314,7 +318,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </div>
 
         {/* Diagram Switcher */}
-        <div className="relative">
+        <div className="relative min-w-0">
           <button
             type="button"
             onClick={() => {
@@ -322,7 +326,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               setProjectMenuOpen(false);
               setExportMenuOpen(false);
             }}
-            className="flex h-8 max-w-[220px] items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#2B313D] bg-white dark:bg-[#181B20] px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600"
+            title={`Diagram: ${activeDiagram.name}`}
+            className="flex h-8 max-w-[160px] xl:max-w-[180px] 2xl:max-w-[220px] items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#2B313D] bg-white dark:bg-[#181B20] px-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 whitespace-nowrap"
           >
             <Layers className="w-3.5 h-3.5 shrink-0 text-slate-400" />
             <span className="truncate">{activeDiagram.name}</span>
@@ -415,19 +420,23 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           )}
         </div>
 
-        <span className="hidden lg:inline-flex items-center rounded-md bg-slate-100 dark:bg-[#22262F] px-2 py-1 text-[10.5px] font-medium text-slate-600 dark:text-slate-300">
+        <span
+          title={`CRM Profile: ${PROFILE_META[activeProject.profile].label}`}
+          className="hidden xl:inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-slate-100 dark:bg-[#22262F] px-2 py-1 text-[10.5px] font-medium text-slate-600 dark:text-slate-300"
+        >
           {PROFILE_META[activeProject.profile].shortLabel}
         </span>
       </div>
 
       {/* Center: Editing & Layout Controls */}
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
         <button
           type="button"
           onClick={undo}
           disabled={!canUndo}
           title="Undo (Ctrl/Cmd+Z)"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730] disabled:opacity-35"
+          aria-label="Undo"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730] disabled:opacity-35"
         >
           <Undo2 className="w-3.5 h-3.5" />
         </button>
@@ -436,52 +445,57 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           onClick={redo}
           disabled={!canRedo}
           title="Redo (Ctrl/Cmd+Shift+Z)"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730] disabled:opacity-35"
+          aria-label="Redo"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730] disabled:opacity-35"
         >
           <Redo2 className="w-3.5 h-3.5" />
         </button>
 
-        <div className="mx-1 h-4 w-px bg-slate-200 dark:bg-[#2B313D]" />
+        <div className="mx-0.5 h-4 w-px shrink-0 bg-slate-200 dark:bg-[#2B313D]" />
 
         <button
           type="button"
           onClick={toggleSnapToGrid}
-          title="Toggle Snap-to-Grid"
-          className={`flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium ${
+          title={snapToGrid ? 'Snap-to-Grid: On' : 'Snap-to-Grid: Off'}
+          aria-label="Toggle Snap-to-Grid"
+          className={`flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium ${
             snapToGrid
               ? 'bg-[#F97316]/15 text-[#F97316]'
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]'
           }`}
         >
-          <Grid className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Grid</span>
+          <Grid className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden 2xl:inline">Grid</span>
         </button>
 
         <button
           type="button"
           onClick={() => autoLayout('LR')}
           title="Automatic Horizontal Layout (Left-to-Right)"
-          className="flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]"
+          aria-label="Automatic Horizontal Layout"
+          className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]"
         >
-          <ArrowLeftRight className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Layout H</span>
+          <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden 2xl:inline">Layout H</span>
         </button>
 
         <button
           type="button"
           onClick={() => autoLayout('TB')}
           title="Automatic Vertical Layout (Top-to-Bottom)"
-          className="flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]"
+          aria-label="Automatic Vertical Layout"
+          className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]"
         >
-          <ArrowDownUp className="w-3.5 h-3.5" />
-          <span className="hidden xl:inline">Layout V</span>
+          <ArrowDownUp className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden 2xl:inline">Layout V</span>
         </button>
 
         <button
           type="button"
           onClick={onRequestFitView}
           title="Fit Diagram to View (Shift+1)"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]"
+          aria-label="Fit Diagram to View"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222730]"
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
@@ -490,10 +504,11 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={() => setQuickSearchOpen(true)}
           title="Search Elements (Ctrl/Cmd+K)"
-          className="flex h-7 items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#2B313D] bg-slate-50 dark:bg-[#1C2028] px-2 text-xs text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600"
+          aria-label="Search Elements"
+          className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 dark:border-[#2B313D] bg-slate-50 dark:bg-[#1C2028] px-2 text-xs text-slate-500 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-600"
         >
-          <Search className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">Find</span>
+          <Search className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden 2xl:inline">Find</span>
           <kbd className="hidden xl:inline rounded bg-slate-200/70 dark:bg-[#2B313D] px-1 text-[9.5px] font-mono">
             ⌘K
           </kbd>
@@ -501,23 +516,23 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       </div>
 
       {/* Right: Persistence Indicator, Notebook, Export, Presentation, Theme, Inspector */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
         {persistenceStatus === 'error' ? (
           <button
             type="button"
             onClick={() => runExport('json')}
             title={persistenceError || 'Local browser save failed. Click to download JSON backup.'}
-            className="inline-flex items-center gap-1 rounded-md bg-red-500/15 px-2 py-1 text-[10.5px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/25"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-red-500/15 px-2 py-1 text-[10.5px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/25"
           >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Save Failed — Backup</span>
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">Save Failed — Backup</span>
           </button>
         ) : (
           <span
             title="Saved automatically in local browser storage (not cloud-synchronized). Export JSON to back up or share."
-            className="hidden 2xl:inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium text-slate-400"
+            className="hidden 2xl:inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-[10px] font-medium text-slate-400"
           >
-            <HardDrive className="w-3 h-3 text-emerald-500" />
+            <HardDrive className="w-3 h-3 shrink-0 text-emerald-500" />
             Saved locally
           </span>
         )}
@@ -526,13 +541,13 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={toggleNotebook}
           title="Discovery Notebook & Aggregated Open Questions"
-          className={`relative flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium border transition-colors ${
+          className={`relative flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium border transition-colors ${
             notebookOpen
               ? 'border-[#F97316] bg-[#F97316]/15 text-[#F97316]'
               : 'border-slate-200 dark:border-[#2B313D] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#222730]'
           }`}
         >
-          <BookOpen className="w-3.5 h-3.5" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden md:inline">Notebook</span>
           {unresolvedCount > 0 && (
             <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
@@ -542,7 +557,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         </button>
 
         {/* Export Menu */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             disabled={exporting}
@@ -551,9 +566,10 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               setProjectMenuOpen(false);
               setDiagramMenuOpen(false);
             }}
-            className="flex h-8 items-center gap-1.5 rounded-md border border-slate-200 dark:border-[#2B313D] px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#222730]"
+            title="Export Diagram or Project"
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 dark:border-[#2B313D] px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#222730]"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden md:inline">{exporting ? 'Exporting...' : 'Export'}</span>
           </button>
 
@@ -613,9 +629,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={togglePresentationMode}
           title="Presentation Mode (hide editing panels for screen sharing)"
-          className="flex h-8 items-center gap-1.5 rounded-md bg-[#F97316] px-2.5 text-xs font-semibold text-white hover:bg-[#EA580C] transition-colors"
+          className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-[#F97316] px-2.5 text-xs font-semibold text-white hover:bg-[#EA580C] transition-colors"
         >
-          <Presentation className="w-3.5 h-3.5" />
+          <Presentation className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden lg:inline">Present</span>
         </button>
 
@@ -623,7 +639,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-[#222730]"
+          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-[#222730]"
         >
           {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
@@ -632,7 +649,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           type="button"
           onClick={toggleRightPanel}
           title="Toggle Properties Inspector"
-          className={`flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-[#222730] ${
+          aria-label="Toggle Properties Inspector"
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-[#222730] ${
             rightPanelOpen ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-[#222730]' : ''
           }`}
         >

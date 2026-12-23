@@ -27,6 +27,7 @@ export const ContainerNode: React.FC<NodeProps<ContainerFlowNode>> = ({
   const node = data.blueprintNode;
   const memberCount = data.memberCount;
   const crossEdgeCount = data.crossEdgeCount;
+  const setSelection = useBlueprintStore((s) => s.setSelection);
   const editingNodeId = useBlueprintStore((s) => s.editingNodeId);
   const setEditingNodeId = useBlueprintStore((s) => s.setEditingNodeId);
   const updateNodeSemantics = useBlueprintStore((s) => s.updateNodeSemantics);
@@ -79,7 +80,7 @@ export const ContainerNode: React.FC<NodeProps<ContainerFlowNode>> = ({
           minWidth={260}
           minHeight={160}
           lineClassName="!border-[#F97316]"
-          handleClassName="!h-2.5 !w-2.5 !bg-[#F97316] !border-white dark:!border-[#111317] !rounded-sm"
+          handleClassName="!h-3 !w-3 !bg-[#F97316] !border-2 !border-white dark:!border-[#111317] !rounded-sm"
           onResizeEnd={(_event, params) => {
             commitContainerResize(id, {
               x: params.x,
@@ -118,7 +119,12 @@ export const ContainerNode: React.FC<NodeProps<ContainerFlowNode>> = ({
 
       {/* Container Header Bar */}
       <div
-        className={`flex items-center justify-between gap-2 px-3 py-2 border-slate-200/80 dark:border-[#2C323D]/90 bg-white/95 dark:bg-[#181B20]/95 backdrop-blur-sm ${
+        onMouseDown={(e) => {
+          if (!e.shiftKey && !selected) {
+            setSelection([id], null);
+          }
+        }}
+        className={`flex items-center justify-between gap-2 px-3 py-2 cursor-grab active:cursor-grabbing border-slate-200/80 dark:border-[#2C323D]/90 bg-white/95 dark:bg-[#181B20]/95 backdrop-blur-sm ${
           isCollapsed ? 'rounded-[10px]' : 'rounded-t-[10px] border-b'
         }`}
         style={{ borderTop: `3px solid ${accent}` }}

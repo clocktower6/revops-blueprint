@@ -42,6 +42,7 @@ import { SemanticNode } from './nodes/SemanticNode';
 import { ContainerNode } from './nodes/ContainerNode';
 import { SemanticEdge } from './edges/SemanticEdge';
 import { IconRenderer } from './IconRenderer';
+import { findUnoccupiedPosition } from '../utils/positioning';
 
 const NODE_TYPES = {
   semantic: SemanticNode,
@@ -51,6 +52,9 @@ const NODE_TYPES = {
 const EDGE_TYPES = {
   semantic: SemanticEdge,
 };
+
+const SNAP_GRID: [number, number] = [16, 16];
+const FIT_VIEW_OPTIONS = { padding: 0.14 };
 
 interface CanvasWorkspaceProps {
   onRegisterFlowApi: (api: {
@@ -150,18 +154,22 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   const autoLayout = useBlueprintStore((s) => s.autoLayout);
   const setQuickSearchOpen = useBlueprintStore((s) => s.setQuickSearchOpen);
 
-  // Local transient positions while dragging so 60fps dragging never floods Zustand or localStorage
+  // Local transient positions/dimensions while dragging or resizing so 60fps updates never flood Zustand or localStorage
   const [liveDragPositions, setLiveDragPositions] = useState<
     Record<string, { x: number; y: number }>
+  >({});
+  const [liveResizeDimensions, setLiveResizeDimensions] = useState<
+    Record<string, { width: number; height: number }>
   >({});
 
   const [quickConnect, setQuickConnect] = useState<QuickConnectMenuState | null>(null);
   const [quickFilter, setQuickFilter] = useState('');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-  // Clear transient drag positions when diagram changes
+  // Clear transient drag/resize state when diagram changes
   useEffect(() => {
     setLiveDragPositions({});
+    setLiveResizeDimensions({});
   }, [diagram.id]);
 
   // Build ancestor breadcrumb trail for nested subprocess diagrams
@@ -223,15 +231,20 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
       const pos = liveDragPositions[bn.id] || bn.visual.position;
       if (bn.isContainer) {
         const isCollapsed = Boolean(bn.visual.collapsed);
+        const liveSize = liveResizeDimensions[bn.id];
+        const w = liveSize?.width ?? (bn.visual.width || 440);
+        const h = isCollapsed ? 58 : liveSize?.height ?? (bn.visual.height || 280);
         return {
           id: bn.id,
           type: 'container',
           position: pos,
           selected: selectedSet.has(bn.id),
           zIndex: 0,
+          width: w,
+          height: h,
           style: {
-            width: bn.visual.width || 440,
-            height: isCollapsed ? 58 : bn.visual.height || 280,
+            width: w,
+            height: h,
           },
           data: {
             blueprintNode: bn,
@@ -254,12 +267,14 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         hidden: hiddenByParent,
         selected: selectedSet.has(bn.id),
         zIndex: 10,
+        initialWidth: bn.visual.width || 244,
+        initialHeight: bn.visual.expanded ? 210 : 88,
         data: {
           blueprintNode: bn,
         },
       };
     });
-  }, [diagram.nodes, diagram.edges, selectedNodeIds, liveDragPositions]);
+  }, [diagram.nodes, diagram.edges, selectedNodeIds, liveDragPositions, liveResizeDimensions]);
 
   // Map domain edges -> React Flow edges
   const flowEdges: Edge[] = useMemo(() => {
@@ -323,25 +338,35 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         const rect = wrapperRef.current?.getBoundingClientRect();
         const centerX = rect ? rect.left + rect.width / 2 : 500;
         const centerY = rect ? rect.top + rect.height / 2 : 350;
-        const offset = (staggerRef.current % 6) * 28;
+        const offset = (staggerRef.current % 6) * 24;
         staggerRef.current += 1;
-        const flowPos = rf.screenToFlowPosition({
-          x: centerX + offset - 90,
-          y: centerY + offset - 40,
+        const preferred = rf.screenToFlowPosition({
+          x: centerX + offset - (item.isContainer ? 220 : 122),
+          y: centerY + offset - (item.isContainer ? 140 : 48),
         });
-        const container = item.isContainer
-          ? undefined
-          : findEnclosingContainer(diagram.nodes, flowPos.x + 120, flowPos.y + 44);
-        const pos = container
-          ? {
-              x: Math.max(16, flowPos.x - container.visual.position.x),
-              y: Math.max(54, flowPos.y - container.visual.position.y),
-            }
-          : flowPos;
-        addNodeFromCatalog(item, pos, container?.id);
+        const itemWidth = item.isContainer ? 440 : 244;
+        const itemHeight = item.isContainer ? 280 : 96;
+        const pos = findUnoccupiedPosition(
+          diagram.nodes,
+          preferred,
+          itemWidth,
+          itemHeight
+        );
+        // Click-to-add always places on top-level unoccupied canvas space;
+        // deliberate drag-and-drop onto a container still assigns container membership.
+        addNodeFromCatalog(item, pos, undefined);
       },
     });
   }, [rf, diagram.nodes, addNodeFromCatalog, onRegisterFlowApi]);
+
+  // Auto-fit diagram when entering Presentation Mode (after chrome panels unmount)
+  useEffect(() => {
+    if (!presentationMode) return;
+    const timer = window.setTimeout(() => {
+      rf.fitView({ padding: 0.12, duration: 250 });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [presentationMode, rf]);
 
   // Focus & pan viewport when user jumps to a node from Search or Discovery Notebook
   useEffect(() => {
@@ -356,28 +381,83 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
     rf.setCenter(absX, absY, { zoom: 1.05, duration: 300 });
   }, [focusNodeRequest, diagram.nodes, rf]);
 
-  // Handle React Flow node changes (live drag coordinates + selection)
+  // Handle React Flow node changes (live drag coordinates, container resize dimensions, and selection)
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
       const posUpdates: Record<string, { x: number; y: number }> = {};
       let hasPos = false;
 
+      const dimUpdates: Record<string, { width: number; height: number } | null> = {};
+      let hasDim = false;
+
+      let hasSelect = false;
+      const selectUpdates = new Map<string, boolean>();
+
       for (const ch of changes) {
         if (ch.type === 'position' && ch.position) {
           posUpdates[ch.id] = ch.position;
           hasPos = true;
+        } else if (ch.type === 'dimensions') {
+          if (ch.resizing && ch.dimensions) {
+            dimUpdates[ch.id] = {
+              width: Math.max(260, Math.round(ch.dimensions.width)),
+              height: Math.max(160, Math.round(ch.dimensions.height)),
+            };
+            hasDim = true;
+          } else if (ch.resizing === false) {
+            dimUpdates[ch.id] = null;
+            hasDim = true;
+          }
+        } else if (ch.type === 'select') {
+          selectUpdates.set(ch.id, ch.selected);
+          hasSelect = true;
         }
       }
+
       if (hasPos) {
         setLiveDragPositions((prev) => ({ ...prev, ...posUpdates }));
       }
+      if (hasDim) {
+        setLiveResizeDimensions((prev) => {
+          const next = { ...prev };
+          for (const [id, dims] of Object.entries(dimUpdates)) {
+            if (dims === null) {
+              delete next[id];
+            } else {
+              next[id] = dims;
+            }
+          }
+          return next;
+        });
+      }
+      if (hasSelect) {
+        const currentSelected = new Set(useBlueprintStore.getState().selectedNodeIds);
+        for (const [id, isSelected] of selectUpdates.entries()) {
+          if (isSelected) currentSelected.add(id);
+          else currentSelected.delete(id);
+        }
+        const nextNodeIds = Array.from(currentSelected);
+        const nextEdgeId =
+          nextNodeIds.length > 0 ? null : useBlueprintStore.getState().selectedEdgeId;
+        setSelection(nextNodeIds, nextEdgeId);
+      }
     },
-    []
+    [setSelection]
   );
 
   const onEdgesChange: OnEdgesChange = useCallback(() => {
     // Edge selection and deletion are managed cleanly via store handlers
   }, []);
+
+  const handleSelectionChange = useCallback(
+    ({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) => {
+      setSelection(
+        nodes.map((n) => n.id),
+        edges.length === 1 ? edges[0].id : null
+      );
+    },
+    [setSelection]
+  );
 
   // Commit final drag positions AND container entry/exit atomically in 1 undo step
   const onNodeDragStop = useCallback(
@@ -722,9 +802,9 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         colorMode={theme}
         connectionMode={ConnectionMode.Loose}
         snapToGrid={snapToGrid}
-        snapGrid={[16, 16]}
+        snapGrid={SNAP_GRID}
         fitView
-        fitViewOptions={{ padding: 0.14 }}
+        fitViewOptions={FIT_VIEW_OPTIONS}
         minZoom={0.15}
         maxZoom={2.2}
         multiSelectionKeyCode="Shift"
@@ -739,12 +819,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
         onConnectEnd={onConnectEnd}
         onDragOver={onDragOver}
         onDrop={onDrop}
-        onSelectionChange={({ nodes, edges }) => {
-          setSelection(
-            nodes.map((n) => n.id),
-            edges.length === 1 ? edges[0].id : null
-          );
-        }}
+        onSelectionChange={handleSelectionChange}
         onPaneClick={() => {
           setContextMenu(null);
           setQuickConnect(null);
@@ -796,8 +871,27 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
           position="bottom-right"
           pannable
           zoomable
-          nodeColor={(n) => (n.type === 'container' ? '#F9731633' : '#64748B')}
-          maskColor={theme === 'dark' ? 'rgba(17,19,23,0.68)' : 'rgba(248,250,252,0.72)'}
+          bgColor={theme === 'dark' ? '#161920' : '#F8FAFC'}
+          nodeColor={(n) =>
+            n.type === 'container'
+              ? theme === 'dark'
+                ? 'rgba(249, 115, 22, 0.32)'
+                : 'rgba(249, 115, 22, 0.24)'
+              : theme === 'dark'
+              ? '#94A3B8'
+              : '#475569'
+          }
+          nodeStrokeColor={(n) =>
+            n.type === 'container'
+              ? '#F97316'
+              : theme === 'dark'
+              ? '#E2E8F0'
+              : '#1E293B'
+          }
+          nodeStrokeWidth={2}
+          maskColor={theme === 'dark' ? 'rgba(11, 13, 18, 0.62)' : 'rgba(203, 213, 225, 0.55)'}
+          maskStrokeColor="#F97316"
+          maskStrokeWidth={1.5}
         />
       </ReactFlow>
 
@@ -1095,13 +1189,16 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
 
       {/* Minimal Floating Bar in Presentation Mode */}
       {presentationMode && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-full border border-slate-200 dark:border-[#2E3440] bg-white/95 dark:bg-[#181B20]/95 px-4 py-2 shadow-2xl backdrop-blur">
-          <span className="text-xs font-bold text-[#F97316]">RevOps Blueprint</span>
-          <span className="text-slate-300 dark:text-slate-600">|</span>
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 whitespace-nowrap rounded-full border border-slate-200 dark:border-[#2E3440] bg-white/95 dark:bg-[#181B20]/95 px-4 py-2 shadow-2xl backdrop-blur">
+          <span className="shrink-0 whitespace-nowrap text-xs font-bold text-[#F97316]">
+            RevOps Blueprint
+          </span>
+          <span className="shrink-0 text-slate-300 dark:text-slate-600">|</span>
           <select
             value={diagram.id}
             onChange={(e) => switchDiagram(e.target.value)}
-            className="bg-transparent text-xs font-medium text-slate-800 dark:text-slate-100 outline-none"
+            aria-label="Switch diagram"
+            className="max-w-[240px] truncate bg-transparent text-xs font-medium text-slate-800 dark:text-slate-100 outline-none"
           >
             {project.diagramOrder.map((id) => {
               const d = project.diagrams[id];
@@ -1116,15 +1213,15 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
           </select>
           <button
             type="button"
-            onClick={() => rf.fitView({ padding: 0.14, duration: 250 })}
-            className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#252A34]"
+            onClick={() => rf.fitView({ padding: 0.12, duration: 250 })}
+            className="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#252A34]"
           >
             Fit View
           </button>
           <button
             type="button"
             onClick={() => setPresentationMode(false)}
-            className="rounded-full bg-[#F97316] px-3 py-1 text-xs font-semibold text-white hover:bg-[#EA580C] transition-colors"
+            className="shrink-0 whitespace-nowrap rounded-full bg-[#F97316] px-3 py-1 text-xs font-semibold text-white hover:bg-[#EA580C] transition-colors"
           >
             Exit Presentation (Esc)
           </button>
