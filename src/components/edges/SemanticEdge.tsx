@@ -33,6 +33,7 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
   const edge = data?.blueprintEdge;
   const skipDetourY = data?.skipDetourY;
   const updateEdgeSemantics = useBlueprintStore((s) => s.updateEdgeSemantics);
+  const setSelection = useBlueprintStore((s) => s.setSelection);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(edge?.semantics.label || '');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -130,14 +131,25 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
 
   return (
     <>
+      {selected && (
+        <path
+          d={edgePath}
+          fill="none"
+          stroke="rgba(249, 115, 22, 0.28)"
+          strokeWidth={10}
+          strokeLinecap="round"
+          className="pointer-events-none blueprint-no-export"
+        />
+      )}
       <BaseEdge
         id={id}
         path={edgePath}
+        interactionWidth={28}
         markerEnd={markerEnd}
         markerStart={markerStart}
         style={{
           stroke: strokeColor,
-          strokeWidth: selected ? 2.5 : 1.85,
+          strokeWidth: selected ? 2.75 : 1.85,
           strokeDasharray: dashArray,
         }}
       />
@@ -147,10 +159,16 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
             position: 'absolute',
             transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
             pointerEvents: 'all',
+            zIndex: selected ? 1000 : 100,
           }}
           className="nodrag nopan"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelection([], id);
+          }}
           onDoubleClick={(e) => {
             e.stopPropagation();
+            setSelection([], id);
             setEditing(true);
           }}
         >
@@ -169,15 +187,16 @@ export const SemanticEdge: React.FC<EdgeProps<SemanticFlowEdge>> = ({
                 }
               }}
               placeholder="Connection label..."
-              className="rounded border border-[#F97316] bg-white dark:bg-[#181B20] px-2 py-0.5 text-[11px] font-medium text-slate-900 dark:text-slate-100 shadow-md outline-none min-w-[110px]"
+              className="rounded border border-[#F97316] bg-white dark:bg-[#181B20] px-2.5 py-0.5 text-[11px] font-medium text-slate-900 dark:text-slate-100 shadow-md outline-none min-w-[110px]"
             />
           ) : displayLabel || cardinality || selected ? (
             <div
-              title="Double-click to edit connection label"
-              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium shadow-sm cursor-pointer transition-colors ${
+              data-edge-label={id}
+              title="Click to select connection • Double-click to edit label"
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium leading-snug whitespace-nowrap cursor-pointer transition-colors ${
                 selected
-                  ? 'border-[#F97316] bg-orange-50 dark:bg-[#281E17] text-[#F97316]'
-                  : 'border-slate-200 dark:border-[#2F3542] bg-white/95 dark:bg-[#181B20]/95 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-500'
+                  ? 'border-[#F97316] bg-[#FFF7ED] dark:bg-[#2A1E15] text-[#C2410C] dark:text-[#FB923C] ring-2 ring-[#F97316]/30 shadow-md'
+                  : 'border-slate-300 dark:border-[#3A4252] bg-white dark:bg-[#181B20] text-slate-800 dark:text-slate-100 shadow-sm hover:border-slate-400 dark:hover:border-slate-400'
               }`}
             >
               <span>{displayLabel || (selected ? 'Double-click to label' : '')}</span>
