@@ -199,7 +199,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       {/* Left: Brand + Project Switcher + Diagram Switcher */}
       <div className="flex items-center gap-1.5 min-w-0 shrink">
         <div
-          title="RevOps Blueprint by ReviseOps"
+          title="RevOps Blueprint by Clock Tower 6"
           className="flex items-center gap-2 pr-2 shrink-0 border-r border-slate-200 dark:border-[#262B35]"
         >
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F97316] text-white font-bold text-xs tracking-tight shadow-sm">
@@ -210,7 +210,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               RevOps Blueprint
             </div>
             <div className="text-[9.5px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              by ReviseOps
+              by Clock Tower 6
             </div>
           </div>
         </div>

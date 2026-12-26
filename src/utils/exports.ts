@@ -318,7 +318,7 @@ export async function exportDiagramAsPdf(
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8.5);
   const metaLine = [
-    'RevOps Blueprint by ReviseOps',
+    'RevOps Blueprint by Clock Tower 6',
     `Profile: ${PROFILE_META[project.profile].label}`,
     project.metadata.customerName ? `Customer: ${project.metadata.customerName}` : null,
     `Exported: ${new Date().toLocaleDateString()}`,
