@@ -2,7 +2,7 @@
   "name": "revops-blueprint",
   "version": "1.0.0",
   "private": true,
-  "description": "Map your business. Architect your CRM. A RevOps and CRM architecture designer by ReviseOps.",
+  "description": "Map your business. Architect your CRM. A visual RevOps process mapping and CRM systems architecture application by Clock Tower 6.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,7 +17,7 @@
     "@xyflow/react": "^12.11.5",
     "dagre": "^0.8.5",
     "html-to-image": "^1.11.11",
-    "jspdf": "^2.5.2",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

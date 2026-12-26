@@ -4,7 +4,7 @@ All notable changes to **RevOps Blueprint** are documented in this file.
 
 ## [1.0.0] - 2026-12-23
 
-Initial production release of **RevOps Blueprint** — *Map your business. Architect your CRM.* by **ReviseOps**.
+Initial production release of **RevOps Blueprint** — *Map your business. Architect your CRM.* by **[Clock Tower 6](https://clocktower6.com/)**.
 
 ### Added
 - **Desktop-First RevOps Workspace**: Collapsible searchable Element Library, interactive React Flow canvas (`grab`/`grabbing` panning, `Shift+drag` box selection, snap-to-grid, high-contrast MiniMap, zoom controls, breadcrumb navigation), contextual Properties Inspector, responsive single-row Top Toolbar (`1280px+`), and Light/Dark themes.

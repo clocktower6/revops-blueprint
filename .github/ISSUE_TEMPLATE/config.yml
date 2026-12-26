@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report (Private)
+    url: https://github.com/clocktower6/revops-blueprint/blob/main/SECURITY.md
+    about: Do not report security vulnerabilities publicly — follow our private reporting policy.
+  - name: Clock Tower 6 Portfolio & Contact
+    url: https://clocktower6.com/
+    about: Learn more about Clock Tower 6 or get in touch regarding consulting and partnerships.
