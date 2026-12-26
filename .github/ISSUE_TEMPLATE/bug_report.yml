@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report unexpected behavior or a visual/editing issue in RevOps Blueprint
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue with **RevOps Blueprint**.
+        - **Security vulnerabilities**: Please do **not** open a public issue. Follow the private reporting steps in [SECURITY.md](../../SECURITY.md).
+        - **Privacy**: Use synthetic data only — never attach customer records, credentials, or real PII.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior clearly and concisely.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Provide step-by-step instructions to reproduce the issue (e.g., starting from a starter template).
+      placeholder: |
+        1. Open RevOps Blueprint at https://blueprint.clocktower6.com/
+        2. Select the ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, OS, and viewport size
+      placeholder: "e.g., Chrome 131 on macOS, 1440x900, Dark theme"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I confirm this report contains only synthetic data (no real customer info or secrets).
+          required: true

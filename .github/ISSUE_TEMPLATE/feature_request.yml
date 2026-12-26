@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest an improvement or RevOps workflow capability for RevOps Blueprint
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share a RevOps workflow problem or product idea for **RevOps Blueprint**.
+        Please note that RevOps Blueprint is a source-available proprietary product by Clock Tower 6, and submitted ideas are reviewed without guaranteed implementation timelines.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Business or workflow problem
+      description: What RevOps discovery, diagramming, or documentation challenge are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested capability or behavior
+      description: Describe how you envision this working in RevOps Blueprint.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: CRM platform (HubSpot, Salesforce, etc.), team size, or synthetic example workflow (optional).
+    validations:
+      required: false
